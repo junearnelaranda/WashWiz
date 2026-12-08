@@ -1,0 +1,9 @@
+/* Staff page: layout only. Look and feel come from theme.css and settings.css (the WashWiz neumorphic tiles). */
+.team-member .status-pill { flex: 0 0 auto; }
+.team-initials { font-weight: 800; font-size: 14px; }
+.team-form .settings-fields label small { display: block; margin-top: 6px; color: var(--subtle); font-size: 12px; font-weight: 400; }
+.team-form-actions { margin-top: 24px; }
+.team-remove { color: var(--danger); }
+@media (max-width: 720px) {
+  .team-form .settings-fields { grid-template-columns: 1fr; }
+}

@@ -3,11 +3,22 @@
 window.WashWizSettings = (() => {
   const key = "washwizSettings";
   const shop = () => window.WashWizCurrentShop || null;
+  // The branch shown in Settings is the signed-in facility's real shop (from Supabase).
+  const shopStore = () => ({
+    id: shop()?.id || "",
+    name: shop()?.name || "",
+    address: shop()?.address || "",
+    hotline: shop()?.hotline || "",
+    opens: shop()?.opens || "07:00",
+    closes: shop()?.closes || "21:00",
+    machines: Array.isArray(window.machines) ? window.machines.length : (typeof machines !== "undefined" ? machines.length : 0),
+    status: shop()?.status || "Active"
+  });
   const defaults = () => ({
-    profile: { name: shop()?.name || "Your facility", email: "", phone: "", photo: "" },
+    profile: { name: shop()?.name || "Your facility", email: window.WashWizCurrentUserEmail || "", phone: "", photo: "" },
     notifications: { support: true, alerts: true },
-    stores: [{ id: shop()?.id || "WW-001", name: shop()?.name || "Your facility", address: shop()?.address || "", hotline: "", opens: "07:00", closes: "22:00", machines: 0, status: shop()?.status || "Active" }],
-    selectedStore: shop()?.id || "WW-001",
+    stores: [shopStore()],
+    selectedStore: shopStore().id,
     savedAt: ""
   });
   const escape = value => String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
@@ -23,13 +34,15 @@ window.WashWizSettings = (() => {
         result.profile.name = [saved.profile.firstName, saved.profile.lastName].filter(Boolean).join(" ");
       }
       for (const field of ["email", "phone"]) {
-        if (typeof saved.profile?.[field] === "string") result.profile[field] = saved.profile[field];
+        if (field === "email" && window.WashWizCurrentUserEmail) continue; // the signed-in account's email wins
+        if (typeof saved.profile?.[field] === "string" && saved.profile[field]) result.profile[field] = saved.profile[field];
       }
       if (validPhoto(saved.profile?.photo)) result.profile.photo = saved.profile.photo;
       for (const field of ["support", "alerts"]) {
         if (typeof saved.notifications?.[field] === "boolean") result.notifications[field] = saved.notifications[field];
       }
-      if (Array.isArray(saved.stores)) {
+      if (shop()) { /* stores always come from the live shop, never from this browser */ }
+      else if (Array.isArray(saved.stores)) {
         const stores = saved.stores.filter(store => store && ["id", "name", "address", "hotline", "opens", "closes"].every(field => typeof store[field] === "string") && Number.isInteger(store.machines) && store.machines >= 0 && ["Active", "Paused"].includes(store.status));
         if (stores.length) result.stores = stores;
       }

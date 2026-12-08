@@ -68,7 +68,7 @@
         if (!session) return false;
         const { data: staff } = await db.client.from("staff").select("role,status").eq("user_id", session.user.id).maybeSingle();
         if (staff && staff.role === "admin" && staff.status === "active") {
-          location.replace("staff.html");
+          location.replace("superadmin.html");
           return true;
         }
         await db.client.auth.signOut();

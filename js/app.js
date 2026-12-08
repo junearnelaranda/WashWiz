@@ -14,25 +14,22 @@ const state = {
 const machines = [];
 const facility = { user: null, staff: null, shop: null, shops: [] };
 
-const supplies = [
-  { id: "detergent", name: "Eco-Friendly Detergent", desc: "Plant-based, low-suds formula", price: 45 },
-  { id: "softener", name: "Fabric Softener", desc: "Fresh finish for mixed loads", price: 35 },
-  { id: "bleach", name: "Color-Safe Bleach", desc: "Brightens without harsh fading", price: 40 },
-  { id: "sheets", name: "Anti-Static Dryer Sheets", desc: "Reduces cling for dry cycles", price: 25 }
-];
+const supplies = []; // the shop's own add-ons and prices (Settings > Services & Prices)
 
 const supportThreads = []; // live from Supabase
 
 const supportStorageKey = "washwizSupportThreads";
 const facilityRouteLoadingKey = "washwizFacilityRouteLoading";
-const facilityPageFiles = new Set(["dashboard.html", "bookings.html", "details.html", "revenue.html", "support.html", "settings.html"]);
+const facilityPageFiles = new Set(["dashboard.html", "bookings.html", "details.html", "revenue.html", "support.html", "settings.html", "team.html", "billing.html"]);
 const facilityPageRoutes = {
   "dashboard.html": "dashboard",
   "bookings.html": "bookings",
   "details.html": "customers",
   "revenue.html": "revenue",
   "support.html": "support",
-  "settings.html": "settings"
+  "settings.html": "settings",
+  "team.html": "team",
+  "billing.html": "billing"
 };
 const money = value => `PHP ${value.toLocaleString("en-PH")}`;
 const byId = id => document.getElementById(id);
@@ -145,13 +142,13 @@ function filteredSupportThreads() {
 
 function renderSupportInbox() {
   const threads = filteredSupportThreads();
-  byId("supportBadge").textContent = supportThreads.filter(thread => thread.status !== "resolved").length;
+  byId("supportBadge").textContent = supportThreads.filter(thread => thread.isWashWiz ? thread.status === "pending" : thread.status !== "resolved").length;
   byId("supportThreads").innerHTML = threads.length ? threads.map(thread => `
     <button class="support-thread ${thread.id === activeSupportThread()?.id ? "active" : ""}" type="button" data-support-thread="${esc(thread.id)}">
       <span class="support-avatar">${esc(supportInitials(thread.customer))}</span>
       <span class="support-thread-main">
         <strong>${esc(thread.customer)}</strong>
-        <small>#${esc(thread.orderId)}</small>
+        <small>${thread.isWashWiz ? "Messages with the WashWiz admin" : `#${esc(thread.orderId)}`}</small>
         <em>${esc(thread.preview)}</em>
         <span class="mini-chip">${esc(thread.tag)}</span>
       </span>
@@ -179,6 +176,28 @@ function renderSupportChat() {
     return;
   }
   state.activeSupportThread = thread.id;
+  byId("quickReplies").classList.toggle("hidden", Boolean(thread.isWashWiz));
+  if (thread.isWashWiz) {
+    byId("supportCustomerName").textContent = "WashWiz Support";
+    byId("supportOrderLabel").textContent = "Your conversation with the WashWiz admin team";
+    byId("supportStatusLabel").textContent = "Platform";
+    byId("supportStatusLabel").className = "status-pill success";
+    byId("supportOrderStrip").innerHTML = "";
+    byId("supportReplyInput").placeholder = "Message the WashWiz team";
+    byId("supportMessages").innerHTML = thread.messages.length ? thread.messages.map(message => `
+      <div class="support-message ${message.sender === "Customer" ? "customer" : "admin"}">
+        <span>${esc(message.label)}</span>
+        <p>${esc(message.body)}</p>
+        <small>${esc(message.time)}</small>
+      </div>`).join("") : '<p class="empty-state compact-empty">No messages yet. Ask the WashWiz team anything about your account or shop.</p>';
+    const panel = byId("supportMessages");
+    panel.scrollTop = panel.scrollHeight;
+    byId("resolveSupportThread").classList.add("hidden");
+    markWashWizRead(thread);
+    return;
+  }
+  byId("resolveSupportThread").classList.remove("hidden");
+  byId("supportReplyInput").placeholder = "Reply to customer";
   byId("supportCustomerName").textContent = thread.customer;
   byId("supportOrderLabel").textContent = `Regarding Order ${thread.orderId}`;
   byId("supportStatusLabel").textContent = thread.urgency;
@@ -213,9 +232,21 @@ function setSupportThread(threadId) {
   renderSupport();
 }
 
+async function markWashWizRead(thread) {
+  if (!thread.unreadIds.length) return;
+  const ids = thread.unreadIds;
+  thread.unreadIds = [];
+  await db.client.from("shop_messages").update({ read_by_facility: true }).in("id", ids);
+}
+
 async function sendSupportReply(text) {
   const thread = activeSupportThread();
   if (!thread) return;
+  if (thread.isWashWiz) {
+    const { error } = await db.client.from("shop_messages").insert({ shop_id: facility.shop.id, sender: "Facility", body: text });
+    if (error) alert(db.errorText(error));
+    return;
+  }
   const { error } = await db.client.from("support_messages").insert({ thread_id: thread.id, sender: "Admin", body: text });
   if (error) { alert(db.errorText(error)); return; }
   await db.client.from("support_threads").update({ preview: text, status: "active", urgency: "Live Active", updated_at: new Date().toISOString() }).eq("id", thread.id);
@@ -223,7 +254,7 @@ async function sendSupportReply(text) {
 
 async function resolveSupportThread() {
   const thread = activeSupportThread();
-  if (!thread) return;
+  if (!thread || thread.isWashWiz) return;
   const { error } = await db.client.from("support_threads").update({ status: "resolved", urgency: "Resolved", preview: "Marked resolved by the facility.", updated_at: new Date().toISOString() }).eq("id", thread.id);
   if (error) alert(db.errorText(error));
 }
@@ -246,7 +277,9 @@ function setRoute(route) {
     customers: ["Relationships", "Customers"],
     support: ["Customer Inquiries", "WashWiz Facility Support"],
     revenue: ["Analytics", "Revenue & Analytics"],
-    settings: ["Preferences", "Facility Settings"]
+    settings: ["Preferences", "Facility Settings"],
+    team: ["People", "Staff"],
+    billing: ["Account", "Billing"]
   };
   byId("routeEyebrow").textContent = titles[route][0];
   byId("routeTitle").textContent = titles[route][1];
@@ -311,7 +344,7 @@ function machineCard(machine, selectable = false) {
         </div>
       </div>` : "";
   const dashboardActions = dashboardCard ? `
-        <span class="dashboard-machine-actions">
+        <span class="dashboard-machine-actions owner-only">
           <button type="button" data-edit-machine="${machine.id}" aria-label="Edit ${machine.id}" title="Edit machine"><span aria-hidden="true">&#9998;</span></button>
           <button type="button" data-delete-machine="${machine.id}" aria-label="Remove ${machine.id}" title="Remove machine"><span aria-hidden="true">&#128465;</span></button>
         </span>` : "";
@@ -336,7 +369,7 @@ function renderMachines(target, filter, selectable) {
   const list = machines.filter(machine => filter === "all" || machine.type === filter || machine.size === filter);
   const cards = list.map(machine => machineCard(machine, selectable)).join("");
   const addCard = target === "dashboardMachines" && !selectable ? `
-    <button class="dashboard-add-machine" type="button" data-add-machine aria-label="Add a new machine">
+    <button class="dashboard-add-machine owner-only" type="button" data-add-machine aria-label="Add a new machine">
       <span class="dashboard-add-machine-icon" aria-hidden="true">+</span>
       <strong>+ Add New Machine</strong>
       <small>Register washer or dryer<br>to the floor</small>
@@ -446,17 +479,17 @@ function renderCustomers() {
 }
 
 function renderSupplies() {
-  byId("suppliesList").innerHTML = supplies.map(item => `
+  byId("suppliesList").innerHTML = supplies.length ? supplies.map(item => `
     <article class="supply-item clay">
       <div class="supply-icon"></div>
-      <div><strong>${item.name}</strong><p>${item.desc} - ${money(item.price)}</p></div>
+      <div><strong>${esc(item.name)}</strong><p>${item.desc ? `${esc(item.desc)} - ` : ""}${money(item.price)}</p></div>
       <div class="stepper">
-        <button data-supply="${item.id}" data-delta="-1" ${(state.supplies[item.id] || 0) === 0 ? "disabled" : ""} aria-label="Remove ${item.name}">-</button>
+        <button data-supply="${item.id}" data-delta="-1" ${(state.supplies[item.id] || 0) === 0 ? "disabled" : ""} aria-label="Remove ${esc(item.name)}">-</button>
         <strong aria-label="${state.supplies[item.id] || 0} selected">${state.supplies[item.id] || 0}</strong>
-        <button data-supply="${item.id}" data-delta="1" aria-label="Add ${item.name}">+</button>
+        <button data-supply="${item.id}" data-delta="1" aria-label="Add ${esc(item.name)}">+</button>
       </div>
     </article>
-  `).join("");
+  `).join("") : '<p class="empty-state compact-empty">No add-ons yet. Add your own in Settings &gt; Services &amp; Prices, or continue without add-ons.</p>';
   renderOrderSummary();
 }
 
@@ -467,10 +500,10 @@ function orderTotal() {
 
 function renderOrderSummary() {
   const machine = state.selectedMachine;
-  const rows = [`<div class="row"><span>${machine?.id || "Machine"}</span><strong>${money(machine?.price || 0)}</strong></div>`];
+  const rows = [`<div class="row"><span>${esc(machine?.id || "Machine")}</span><strong>${money(machine?.price || 0)}</strong></div>`];
   supplies.forEach(item => {
     const qty = state.supplies[item.id] || 0;
-    if (qty) rows.push(`<div class="row"><span>${item.name} x${qty}</span><strong>${money(item.price * qty)}</strong></div>`);
+    if (qty) rows.push(`<div class="row"><span>${esc(item.name)} x${qty}</span><strong>${money(item.price * qty)}</strong></div>`);
   });
   rows.push(`<hr><div class="row"><span>Total</span><strong>${money(orderTotal())}</strong></div>`);
   byId("orderSummary").innerHTML = rows.join("");
@@ -670,11 +703,10 @@ byId("registerForm").addEventListener("submit", async event => {
   event.preventDefault();
   const button = event.submitter;
   button.disabled = true;
-  authMessage("Creating your facility...");
+  authMessage("Creating your account...");
   const { data, error } = await db.client.auth.signUp({
     email: byId("facilityEmail").value.trim(),
-    password: byId("facilityPassword").value,
-    options: { data: { facility_name: byId("facilityName").value.trim() } }
+    password: byId("facilityPassword").value
   });
   button.disabled = false;
   if (error) { authMessage(db.errorText(error), true); return; }
@@ -708,6 +740,26 @@ document.addEventListener("keydown", event => {
 
 // ---------- Live data (Supabase) ----------
 let liveChannel = null;
+const WASHWIZ_THREAD = "washwiz-admin";
+
+// The shop's own conversation with the WashWiz admin, pinned at the top of Live Support.
+function washwizSupportThread(rows) {
+  const last = rows[rows.length - 1];
+  const unreadIds = rows.filter(row => row.sender === "Admin" && !row.read_by_facility).map(row => row.id);
+  return {
+    id: WASHWIZ_THREAD,
+    isWashWiz: true,
+    unreadIds,
+    customer: "WashWiz Support",
+    orderId: "",
+    status: unreadIds.length ? "pending" : "active",
+    urgency: unreadIds.length ? `${unreadIds.length} new` : "WashWiz",
+    lastSeen: last ? db.toThread({ updated_at: last.created_at }, []).lastSeen : "",
+    tag: "Platform support",
+    preview: last ? `${last.sender === "Facility" ? "You: " : ""}${last.body}` : "Message the WashWiz team here.",
+    messages: rows.map(row => ({ sender: row.sender === "Admin" ? "Customer" : "Admin", label: row.sender === "Admin" ? "WashWiz" : "You", body: row.body, time: db.clock(row.created_at) }))
+  };
+}
 
 function stopLiveUpdates() {
   if (liveChannel) db.client.removeChannel(liveChannel);
@@ -716,13 +768,14 @@ function stopLiveUpdates() {
 
 async function loadShopData() {
   const shopId = facility.shop.id;
-  const [shopRes, machineRes, bookingRes, threadRes] = await Promise.all([
+  const [shopRes, machineRes, bookingRes, threadRes, adminChatRes] = await Promise.all([
     db.client.from("shops").select("*").order("sort_order"),
     db.client.from("machines").select("*").eq("shop_id", shopId).order("sort_order"),
     db.client.from("bookings").select("*").eq("shop_id", shopId).order("created_at", { ascending: false }).limit(500),
-    db.client.from("support_threads").select("*").eq("shop_id", shopId).order("updated_at", { ascending: false })
+    db.client.from("support_threads").select("*").eq("shop_id", shopId).order("updated_at", { ascending: false }),
+    isOwner() ? db.client.from("shop_messages").select("*").eq("shop_id", shopId).order("id") : Promise.resolve({ data: [] })
   ]);
-  const failed = shopRes.error || machineRes.error || bookingRes.error || threadRes.error;
+  const failed = shopRes.error || machineRes.error || bookingRes.error || threadRes.error || adminChatRes.error;
   if (failed) { console.error(failed); return; }
   facility.shops = shopRes.data;
   facility.shop = shopRes.data.find(shop => shop.id === shopId) || facility.shop;
@@ -732,9 +785,18 @@ async function loadShopData() {
     : { data: [] };
   db.replaceAll(machines, machineRes.data.map(machine => ({ ...machine, load: machine.load || "" })));
   db.replaceAll(state.bookings, bookingRes.data.map(db.toBooking));
-  db.replaceAll(supportThreads, threadRes.data.map(thread => db.toThread(thread, (messageRes.data || []).filter(message => message.thread_id === thread.id))));
+  db.replaceAll(supportThreads, [
+    ...(isOwner() ? [washwizSupportThread(adminChatRes.data)] : []), // the WashWiz chat is for shop owners only
+    ...threadRes.data.map(thread => db.toThread(thread, (messageRes.data || []).filter(message => message.thread_id === thread.id)))
+  ]);
   window.WashWizCurrentShop = facility.shop;
+  window.WashWizCurrentUserEmail = facility.user?.email || "";
+  window.WashWizCurrentUserId = facility.user?.id || "";
+  db.replaceAll(supplies, (Array.isArray(facility.shop.addons) ? facility.shop.addons : []).map((item, index) => ({ id: `addon-${index}`, name: item.name, desc: item.desc || "", price: Number(item.price) || 0 })));
+  const synced = byId("revenueStationStatus");
+  if (synced) synced.textContent = `Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
   window.WashWizSettings.apply();
+  renderPlanBanner();
   if (state.selectedMachine) state.selectedMachine = machines.find(machine => machine.id === state.selectedMachine.id && machine.status === "available") || null;
   renderAll();
   document.dispatchEvent(new CustomEvent("washwiz:data"));
@@ -749,8 +811,71 @@ function startLiveUpdates() {
     .on("postgres_changes", { event: "*", schema: "public", table: "machines", filter: shopFilter }, refresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "support_threads", filter: shopFilter }, refresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "support_messages" }, refresh)
+    .on("postgres_changes", { event: "*", schema: "public", table: "shop_messages", filter: shopFilter }, refresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "shops" }, refresh)
+    .subscribe(status => {
+      // Sidebar station badges show the real live-connection state.
+      const live = status === "SUBSCRIBED";
+      document.querySelectorAll(".station-online").forEach(node => {
+        node.textContent = live ? "Live" : "Reconnecting";
+        node.classList.toggle("station-offline", !live);
+      });
+    });
+}
+
+const OWNER_ONLY_PAGES = ["revenue", "team", "billing"];
+const isOwner = () => window.WashWizRole === "owner";
+const planRunning = shop => Boolean(shop?.plan_ends_at) && new Date(shop.plan_ends_at) > new Date();
+
+// Once a shop's plan ends, new bookings stop but the counter can finish the work already in progress.
+function renderPlanBanner() {
+  const banner = byId("planBanner");
+  if (!banner) return;
+  const ended = facility.shop?.plan_ends_at && !planRunning(facility.shop);
+  banner.hidden = !ended || document.body.dataset.page === "billing";
+  if (banner.hidden) { banner.innerHTML = ""; return; }
+  banner.innerHTML = isOwner()
+    ? 'Your plan has ended. New bookings are paused until you renew. <a href="billing.html">Open Billing</a>'
+    : "This shop's plan has ended. You can finish bookings already in progress. Ask the owner to renew on Billing.";
+}
+
+function signOutWith(problem) {
+  return db.client.auth.signOut().then(() => {
+    sessionStorage.removeItem("washwizFacilityLoggedIn");
+    byId("app").classList.add("hidden");
+    byId("auth").classList.remove("hidden");
+    authMessage(problem, true);
+    finishLoading();
+    return false;
+  });
+}
+
+// A new account with no shop yet: it can only use Billing, where it applies and follows its application.
+async function enterAsApplicant(session) {
+  window.WashWizRole = "applicant";
+  document.body.classList.add("role-applicant", "plan-locked");
+  if (document.body.dataset.page !== "billing") {
+    location.replace("billing.html");
+    return false;
+  }
+  const { data } = await db.client.from("applications").select("*").eq("user_id", session.user.id).maybeSingle();
+  window.WashWizApplicant = { application: data || null, email: session.user.email || "", userId: session.user.id };
+  sessionStorage.setItem("washwizFacilityLoggedIn", "true");
+  stopLiveUpdates();
+  liveChannel = db.client.channel(`applicant-${session.user.id}`)
+    .on("postgres_changes", { event: "*", schema: "public", table: "applications", filter: `user_id=eq.${session.user.id}` }, payload => {
+      // Approval turns the account into the shop's owner: start over so the owner's Billing loads.
+      if (payload.new?.status === "approved") { location.reload(); return; }
+      window.WashWizApplicant.application = payload.new || null;
+      document.dispatchEvent(new CustomEvent("washwiz:data"));
+    })
     .subscribe();
+  setRoute("billing");
+  byId("auth").classList.add("hidden");
+  byId("app").classList.remove("hidden");
+  finishLoading();
+  document.dispatchEvent(new CustomEvent("washwiz:data"));
+  return true;
 }
 
 // Sign-in is real now: check the Supabase session, the staff row and the shop before showing the dashboard.
@@ -769,21 +894,36 @@ async function enterFacility() {
   const shopsRes = await db.client.from("shops").select("*").order("sort_order");
   facility.shops = shopsRes.data || [];
   const shopId = facility.staff?.shop_id;
+  const role = facility.staff?.role;
+  const isApplicant = role === "staff" && facility.staff?.status === "pending" && !shopId;
   const problem = !facility.staff ? "This account is not a WashWiz facility."
-    : facility.staff.role === "admin" ? "Admin accounts sign in on the WashWiz staff login, not here."
-    : facility.staff.status === "disabled" ? "This facility account is turned off. Contact WashWiz support."
-    : !shopId ? "No shop is linked to this account. Register your laundry shop with the Register tab."
+    : role === "admin" ? "Admin accounts sign in on the WashWiz staff login, not here."
+    : !["owner", "staff"].includes(role) ? "This account is not a WashWiz facility."
+    : facility.staff.status === "disabled" ? (role === "staff"
+      ? "This staff account is turned off. Ask your shop owner to turn it back on."
+      : "This facility account is turned off. Contact WashWiz support.")
+    : isApplicant ? ""
+    : !shopId ? "No shop is linked to this account. Ask your shop owner to add you on their Staff page."
     : "";
-  if (problem) {
-    await db.client.auth.signOut();
-    sessionStorage.removeItem("washwizFacilityLoggedIn");
-    byId("app").classList.add("hidden");
-    byId("auth").classList.remove("hidden");
-    authMessage(problem, true);
-    finishLoading();
+  if (problem) return signOutWith(problem);
+  document.body.classList.remove("role-owner", "role-staff", "role-applicant", "plan-locked");
+  if (isApplicant) return enterAsApplicant(session);
+  facility.shop = facility.shops.find(shop => shop.id === shopId) || { id: shopId, name: "", address: "" };
+  // A shop that has never had a plan is not open for work yet: staff wait, the owner is kept on Billing.
+  if (role === "staff" && !facility.shop.plan_ends_at) return signOutWith("This shop's plan isn't active. Ask the owner to check Billing.");
+  // Owners manage the shop; staff work the counter. The database enforces the same split.
+  window.WashWizRole = role;
+  document.body.classList.add(`role-${role}`);
+  const locked = role === "owner" && !facility.shop.plan_ends_at;
+  document.body.classList.toggle("plan-locked", locked);
+  if (role === "staff" && OWNER_ONLY_PAGES.includes(document.body.dataset.page)) {
+    location.replace("dashboard.html");
     return false;
   }
-  facility.shop = facility.shops.find(shop => shop.id === shopId) || { id: shopId, name: "", address: "" };
+  if (locked && document.body.dataset.page !== "billing") {
+    location.replace("billing.html");
+    return false;
+  }
   sessionStorage.setItem("washwizFacilityLoggedIn", "true");
   await loadShopData();
   startLiveUpdates();
