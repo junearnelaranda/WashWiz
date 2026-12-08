@@ -1,16 +1,26 @@
 "use strict";
 
-// WashWiz admin site: every shop, machine, booking, facility account and chat, updating live.
+// WashWiz super admin site: applications, every shop, machine, booking, account and chat, updating live.
 (() => {
   const db = window.WashWizDB;
   const esc = db.escape;
   const $ = id => document.getElementById(id);
   const peso = value => `PHP ${Number(value || 0).toLocaleString("en-PH")}`;
+  const money = value => `₱${Number(value || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const PAY_WORDS = { pending: "Waiting for PayMongo", paid: "Paid", failed: "Didn't start", expired: "Not completed", refunded: "Refunded" };
+  const PAY_TONE = { pending: "warn", paid: "ok", failed: "bad" };
+  const METHOD_WORDS = { gcash: "GCash", qrph: "QR Ph" };
+  const PRICE_RANGE = "Enter a price from ₱20 to ₱100,000.";
+  const PLAN_LENGTH = { free_day: "24 hours", monthly: "1 month", yearly: "1 year" };
+  const manilaMonth = iso => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit" });
   const todayISO = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 
-  const D = { shops: [], machines: [], bookings: [], staff: [], threads: [], messages: [] };
-  const ui = { view: "overview", shop: "all", status: "all", search: "", thread: null, openShop: null };
+  const D = { shops: [], machines: [], bookings: [], staff: [], shopMessages: [], applications: [], plans: [], payments: [] };
+  const ui = { view: "overview", shop: "all", status: "all", search: "", chatShop: null, openShop: null, appTab: "submitted", appId: null, payFilter: "all" };
   let me = null;
+  let reviewing = false;
+  const APPROVED_MAIL_FAILED = "Approved, but the email couldn't be sent. You can resend it from the application.";
+  const DECLINED_MAIL_FAILED = "Declined, but the email couldn't be sent. You can resend it from the application.";
 
   function toast(text, bad = false) {
     const node = $("adminToast");
@@ -30,18 +40,20 @@
 
   // ---------- data ----------
   async function load() {
-    const [shops, machines, bookings, staff, threads] = await Promise.all([
+    const [shops, machines, bookings, staff, shopMessages, applications, plans, payments] = await Promise.all([
       db.client.from("shops").select("*").order("sort_order"),
       db.client.from("machines").select("*").order("sort_order"),
       db.client.from("bookings").select("*").order("created_at", { ascending: false }).limit(1000),
       db.client.from("staff").select("*").order("created_at", { ascending: false }),
-      db.client.from("support_threads").select("*").order("updated_at", { ascending: false })
+      db.client.from("shop_messages").select("*").order("id"),
+      db.client.from("applications").select("*").order("created_at", { ascending: false }),
+      db.client.from("plans").select("*").order("sort_order"),
+      db.client.from("payments").select("*").order("created_at", { ascending: false }).limit(1000)
     ]);
-    const error = shops.error || machines.error || bookings.error || staff.error || threads.error;
+    const error = shops.error || machines.error || bookings.error || staff.error || shopMessages.error || applications.error || plans.error || payments.error;
     if (error) return fail(error);
-    const ids = threads.data.map(thread => thread.id);
-    const messages = ids.length ? await db.client.from("support_messages").select("*").in("thread_id", ids).order("id") : { data: [] };
-    Object.assign(D, { shops: shops.data, machines: machines.data, bookings: bookings.data, staff: staff.data, threads: threads.data, messages: messages.data || [] });
+    Object.assign(D, { shops: shops.data, machines: machines.data, bookings: bookings.data, staff: staff.data, shopMessages: shopMessages.data,
+      applications: applications.data, plans: plans.data, payments: payments.data });
     render();
     return true;
   }
@@ -52,10 +64,13 @@
     const active = document.activeElement;
     if (active && $("adminView").contains(active) && /INPUT|TEXTAREA/.test(active.tagName)) { pending = true; return; }
     pending = false;
-    const open = D.threads.filter(thread => thread.status !== "resolved").length;
+    const open = new Set(D.shopMessages.filter(m => m.sender === "Facility" && !m.read_by_admin).map(m => m.shop_id)).size;
     $("adminChatBadge").textContent = open;
     $("adminChatBadge").classList.toggle("hidden", !open);
-    ({ overview, shops: shopsView, bookings: bookingsView, facilities, chats })[ui.view]();
+    const waiting = D.applications.filter(app => app.status === "submitted").length;
+    $("adminAppBadge").textContent = waiting;
+    $("adminAppBadge").classList.toggle("hidden", !waiting);
+    ({ overview, applications: applicationsView, payments: paymentsView, plans: plansView, shops: shopsView, bookings: bookingsView, facilities, chats })[ui.view]();
   }
   $("adminView").addEventListener("focusout", () => setTimeout(() => { if (pending) render(); }, 60));
 
@@ -66,7 +81,7 @@
     setTitle("Overview", "Every laundry shop on WashWiz");
     const counted = D.bookings.filter(booking => booking.status !== "Cancelled");
     const today = counted.filter(booking => booking.booking_date === todayISO());
-    const facilities = D.staff.filter(account => account.role !== "admin");
+    const owners = D.staff.filter(account => account.role === "owner");
     const card = (label, value, note) => `<article class="admin-card"><div class="label">${label}</div><div class="value">${esc(value)}</div><div class="note">${esc(note)}</div></article>`;
     const perShop = D.shops.map(shop => {
       const rows = counted.filter(booking => booking.shop_id === shop.id);
@@ -77,12 +92,162 @@
     }).join("");
     $("adminView").innerHTML = `<div class="admin-stats">
         ${card("Shops", D.shops.length, `${D.shops.filter(s => s.status === "Active").length} open to customers`)}
-        ${card("Facility accounts", facilities.length, `${facilities.filter(a => a.status === "active").length} active`)}
+        ${card("Shop owners", owners.length, `${owners.filter(a => a.status === "active").length} active`)}
         ${card("Bookings today", today.length, `${peso(today.reduce((sum, b) => sum + Number(b.total), 0))} today`)}
         ${card("Total revenue", peso(counted.reduce((sum, b) => sum + Number(b.total), 0)), `${counted.length} bookings, all shops`)}
       </div>
       <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Shop</th><th>Status</th><th>Machines</th><th>Today</th><th>Bookings</th><th>Revenue</th></tr></thead>
-      <tbody>${perShop || '<tr><td colspan="6" class="empty">No shops yet. Shops appear when a laundry owner registers on the Facility login.</td></tr>'}</tbody></table></div>`;
+      <tbody>${perShop || '<tr><td colspan="6" class="empty">No shops yet. A shop is created when you approve an application.</td></tr>'}</tbody></table></div>`;
+  }
+
+  const when = iso => new Date(iso).toLocaleString("en-PH", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  const planLabel = shop => shop.plan_id ? (D.plans.find(plan => plan.id === shop.plan_id)?.name || shop.plan_id) : shop.plan_ends_at ? "Demo shop" : "No plan yet";
+  const planEnds = shop => !shop.plan_ends_at ? "-" : new Date(shop.plan_ends_at).getFullYear() >= 2099 ? "Never (demo)"
+    : `${new Date(shop.plan_ends_at) <= new Date() ? "Ended " : ""}${when(shop.plan_ends_at)}`;
+
+  const hasPaid = shopId => Boolean(shopId) && D.payments.some(payment => payment.shop_id === shopId && payment.status === "paid");
+
+  // Every payment PayMongo was asked to take. Only PayMongo-confirmed, live payments count as income.
+  function paymentsView() {
+    setTitle("Payments", "GCash and QR Ph payments through PayMongo");
+    const livePaid = D.payments.filter(payment => payment.status === "paid" && payment.livemode === true);
+    const month = manilaMonth(new Date().toISOString());
+    const thisMonth = livePaid.filter(payment => manilaMonth(payment.paid_at) === month);
+    const sum = rows => rows.reduce((total, payment) => total + Number(payment.amount), 0);
+    const shown = D.payments.filter(payment => ui.payFilter === "all" || (ui.payFilter === "live" ? payment.livemode === true : payment.livemode === false));
+    const card = (label, id, value, note) => `<article class="admin-card"><div class="label">${label}</div><div class="value" id="${id}">${esc(value)}</div><div class="note">${esc(note)}</div></article>`;
+    const rows = shown.map(payment => `<tr>
+        <td>${esc(when(payment.paid_at || payment.created_at))}</td>
+        <td><strong>${esc(shopName(payment.shop_id))}</strong></td>
+        <td>${esc(D.plans.find(plan => plan.id === payment.plan_id)?.name || payment.plan_id)}</td>
+        <td>${money(payment.amount)}</td>
+        <td>${esc(METHOD_WORDS[payment.method] || "—")}</td>
+        <td><span class="pill ${PAY_TONE[payment.status] || ""}">${esc(PAY_WORDS[payment.status] || payment.status)}</span>${payment.livemode === false ? ' <span class="pill test">Test</span>' : ""}</td>
+        <td>${esc(payment.reference)}</td>
+        <td><small style="display:inline">${esc(payment.payment_id || "—")}</small></td></tr>`).join("");
+    const filters = [["all", "All"], ["live", "Live"], ["test", "Test"]];
+    $("adminView").innerHTML = `<div class="admin-stats">
+        ${card("Paid this month", "payLiveMonth", money(sum(thisMonth)), `${thisMonth.length} live payment${thisMonth.length === 1 ? "" : "s"}, Manila time`)}
+        ${card("Paid, all time", "payLiveTotal", money(sum(livePaid)), "Live payments only. Test payments are left out.")}
+      </div>
+      <div class="admin-toolbar">${filters.map(([id, label]) =>
+        `<button class="btn sm ${ui.payFilter === id ? "primary" : ""}" type="button" data-pay-filter="${id}">${label}</button>`).join("")}</div>
+      <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Date</th><th>Shop</th><th>Plan</th><th>Amount</th><th>Method</th><th>Status</th><th>Reference</th><th>PayMongo id</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="8" class="empty">No payments yet.</td></tr>'}</tbody></table></div>`;
+  }
+
+  // Prices owners pay. Empty = not on sale. PayMongo's minimum is ₱20.
+  function plansView() {
+    setTitle("Plans & prices", "What shop owners pay for WashWiz");
+    const rows = D.plans.map(plan => `<tr>
+        <td><strong>${esc(plan.name)}</strong></td>
+        <td>${esc(PLAN_LENGTH[plan.id] || "")}</td>
+        <td><input class="admin-price" type="number" min="20" max="100000" step="0.01" inputmode="decimal" placeholder="Not on sale"
+          aria-label="${esc(plan.name)} price in pesos" data-plan-price="${esc(plan.id)}" value="${plan.price === null || plan.price === undefined ? "" : esc(plan.price)}"${plan.id === "free_day" ? " disabled" : ""}></td>
+        <td><label class="admin-check"><input type="checkbox" data-plan-active="${esc(plan.id)}"${plan.active !== false ? " checked" : ""}> Offered</label></td>
+        <td><button class="btn sm primary" type="button" data-plan-save="${esc(plan.id)}">Save</button></td></tr>`).join("");
+    $("adminView").innerHTML = `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Plan</th><th>Length</th><th>Price (₱)</th><th>On/off</th><th></th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+      <p class="admin-note">Monthly and Yearly can be bought once they have a price. A new price applies to checkouts started after you save it.</p>`;
+  }
+
+  async function savePlan(button) {
+    const id = button.dataset.planSave;
+    const text = document.querySelector(`[data-plan-price="${id}"]`).value.trim();
+    const active = document.querySelector(`[data-plan-active="${id}"]`).checked;
+    let price = null;
+    if (id === "free_day") price = 0;
+    else if (text !== "") {
+      price = Number(text);
+      if (!Number.isFinite(price) || price < 20 || price > 100000) { toast(PRICE_RANGE, true); return; }
+    }
+    button.disabled = true;
+    const { error } = await db.client.rpc("set_plan", { p_id: id, p_price: price, p_active: active });
+    button.disabled = false;
+    if (error) { fail(error); return; }
+    toast("Saved.");
+    load();
+  }
+
+  // Laundry shops asking to join. Approving creates the shop (Paused, no plan) and emails the owner; declining emails the reason.
+  function applicationsView() {
+    setTitle("Applications", "Laundry shops asking to join WashWiz");
+    const tabs = [["submitted", "Waiting"], ["approved", "Approved"], ["declined", "Declined"]];
+    const inTab = D.applications.filter(app => app.status === ui.appTab);
+    if (!D.applications.some(app => app.id === ui.appId)) ui.appId = inTab[0]?.id || null;
+    const app = D.applications.find(item => item.id === ui.appId);
+    const list = inTab.map(item => `<button class="thread ${item.id === ui.appId ? "active" : ""}" type="button" data-app="${esc(item.id)}">
+        <strong>${esc(item.shop_name)}</strong>
+        <small>${esc([item.owner_name, item.area].filter(Boolean).join(" · "))}</small>
+        <small>Sent ${esc(when(item.updated_at || item.created_at))}</small>
+        ${item.status === "approved" ? (hasPaid(item.shop_id) ? '<span class="pill ok">Paid</span>' : '<span class="pill">Not paid yet</span>') : ""}</button>`).join("")
+      || `<p class="empty">No ${tabs.find(([id]) => id === ui.appTab)[1].toLowerCase()} applications.</p>`;
+    $("adminView").innerHTML = `<div class="admin-chat">
+        <div>
+          <div class="admin-toolbar">${tabs.map(([id, label]) =>
+            `<button class="btn sm ${ui.appTab === id ? "primary" : ""}" type="button" data-app-tab="${id}">${label} (${D.applications.filter(item => item.status === id).length})</button>`).join("")}</div>
+          ${list}
+        </div>
+        <div class="admin-card" id="appDetail">${app ? applicationDetail(app) : '<p class="empty">Pick an application.</p>'}</div>
+      </div>`;
+  }
+
+  function applicationDetail(app) {
+    const answers = app.answers || {};
+    const count = (value, word) => value === null || value === undefined || value === "" ? "" : `${value} ${word}${Number(value) === 1 ? "" : "s"}`;
+    const given = text => text ? esc(text) : '<span style="color:var(--muted)">Not given</span>';
+    const rows = [
+      ["Owner", esc(app.owner_name)],
+      ["Email / mobile", esc([app.email, app.phone].filter(Boolean).join(" · "))],
+      ["Address", esc([app.address, app.area].filter(Boolean).join(", "))],
+      ["Running now?", given(answers.running)],
+      ["Machines", given([count(answers.washers, "washer"), count(answers.dryers, "dryer")].filter(Boolean).join(", "))],
+      ["Services", given((answers.services || []).join(", "))],
+      ["Permit / DTI", given(answers.permit)],
+      ["Heard about us", given(answers.heard)],
+      ["Wants help with", answers.help ? `“${esc(answers.help)}”` : given("")]
+    ];
+    const pill = app.status === "submitted" ? '<span class="pill warn">Waiting for review</span>'
+      : app.status === "approved" ? '<span class="pill ok">Approved</span>' : '<span class="pill bad">Declined</span>';
+    const actions = app.status === "submitted" ? `
+        <label class="admin-reason">Reason (needed only to decline; it's emailed to the applicant)
+          <textarea id="appReason" maxlength="300" placeholder="e.g. Please add your business permit number."></textarea></label>
+        <div class="admin-toolbar" style="justify-content:flex-end;margin-top:14px">
+          <button class="btn danger" type="button" id="appDecline" ${reviewing ? "disabled" : ""}>Decline</button>
+          <button class="btn primary" type="button" id="appApprove" ${reviewing ? "disabled" : ""}>Approve &amp; email owner</button>
+        </div>
+        <p class="note" style="color:var(--muted)">Approving creates the shop (hidden from customers until the owner opens it) and emails the owner to choose a plan on Billing.</p>`
+      : `<p>${app.status === "approved"
+          ? `Shop created: <strong>${esc(shopName(app.shop_id))}</strong>. The owner chooses a plan on Billing.`
+          : `Reason sent: “${esc(app.decline_reason || "")}”`}</p>
+        <button class="btn" type="button" id="appResend">Resend ${app.status === "approved" ? "approval" : "decline"} email</button>`;
+    return `<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap">
+        <div><strong style="font-size:20px">${esc(app.shop_name)}</strong><small style="display:block;color:var(--muted)">Applied ${esc(when(app.created_at))}</small></div>${pill}
+      </div>
+      <table class="admin-table" style="margin:14px 0"><tbody>${rows.map(([label, value]) => `<tr><th scope="row">${label}</th><td>${value}</td></tr>`).join("")}</tbody></table>
+      ${actions}`;
+  }
+
+  async function sendEmail(template, applicationId) {
+    const { error } = await db.client.functions.invoke("send-email", { body: { template, application_id: applicationId } });
+    return !error;
+  }
+
+  async function review(approve) {
+    const app = D.applications.find(item => item.id === ui.appId);
+    if (!app || app.status !== "submitted" || reviewing) return;
+    const reason = ($("appReason")?.value || "").trim();
+    if (!approve && !reason) { toast("Write a reason. It's emailed to the applicant.", true); return; }
+    reviewing = true;
+    document.querySelectorAll("#appApprove, #appDecline").forEach(button => { button.disabled = true; });
+    const { data, error } = await db.client.rpc("review_application", { p_id: app.id, p_approve: approve, p_reason: approve ? null : reason });
+    if (error) { reviewing = false; fail(error); render(); return; }
+    Object.assign(app, { status: approve ? "approved" : "declined", decline_reason: approve ? null : reason, shop_id: data?.shop_id || null });
+    const sent = await sendEmail(app.status, app.id);
+    reviewing = false;
+    render();
+    if (sent) toast(approve ? `Approved. ${app.owner_name} was emailed to choose a plan.` : "Declined. The reason was emailed to the applicant.");
+    else toast(approve ? APPROVED_MAIL_FAILED : DECLINED_MAIL_FAILED, true);
   }
 
   function shopsView() {
@@ -93,16 +258,16 @@
       const services = Array.isArray(shop.services) ? shop.services : [];
       const open = ui.openShop === shop.id;
       return `<tr><td><strong>${esc(shop.name)}</strong><small>${esc([shop.address, shop.area].filter(Boolean).join(", "))}</small></td>
-        <td>${esc(owner?.email || "-")}</td><td>${statusPill(shop.status)}</td>
+        <td>${esc(owner?.email || "-")}</td><td>${statusPill(shop.status)}</td><td>${esc(planLabel(shop))}</td><td>${esc(planEnds(shop))}</td>
         <td>${services.length ? services.map(s => `${esc(s.name)} <small style="display:inline">${peso(s.price)}</small>`).join("<br>") : '<small>None yet</small>'}</td>
         <td><button class="btn sm" type="button" data-open-shop="${esc(shop.id)}">${machines.length} machines ${open ? "&#9650;" : "&#9660;"}</button></td>
         <td><button class="btn sm ${shop.status === "Active" ? "danger" : "primary"}" type="button" data-shop-status="${shop.status === "Active" ? "Paused" : "Active"}" data-shop="${esc(shop.id)}">${shop.status === "Active" ? "Pause" : "Open"}</button></td></tr>
-        ${open ? `<tr><td colspan="6"><table class="admin-table"><thead><tr><th>Machine</th><th>Size</th><th>Price</th><th>Status</th><th>Shown to customers</th></tr></thead><tbody>
+        ${open ? `<tr><td colspan="8"><table class="admin-table"><thead><tr><th>Machine</th><th>Size</th><th>Price</th><th>Status</th><th>Shown to customers</th></tr></thead><tbody>
           ${machines.map(m => `<tr><td><strong>${esc(m.id)}</strong><small>${esc(m.label)} / ${esc(m.type)}</small></td><td>${esc((db.SIZES.find(([v]) => v === m.size) || [0, m.size])[1])}</td><td>${peso(m.price)}</td><td>${statusPill(m.status)}</td><td>${esc(m.eta)}</td></tr>`).join("") || '<tr><td colspan="5" class="empty">This shop has not added machines yet.</td></tr>'}
         </tbody></table></td></tr>` : ""}`;
     }).join("");
-    $("adminView").innerHTML = `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Shop</th><th>Owner</th><th>Status</th><th>Services &amp; prices</th><th>Machines</th><th></th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="6" class="empty">No shops yet.</td></tr>'}</tbody></table></div>`;
+    $("adminView").innerHTML = `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Shop</th><th>Owner</th><th>Status</th><th>Plan</th><th>Ends</th><th>Services &amp; prices</th><th>Machines</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="8" class="empty">No shops yet.</td></tr>'}</tbody></table></div>`;
   }
 
   function bookingsView() {
@@ -124,31 +289,61 @@
       </tbody></table></div>`;
   }
 
+  // Every account on WashWiz: super admins, then each shop's owner and staff, then applicants waiting for a shop.
+  const accountType = account => account.role === "admin" ? "Super admin" : account.role === "owner" ? "Owner" : account.shop_id ? "Staff" : "Applicant";
   function facilities() {
-    setTitle("Facility accounts", "Laundry shop owners who use WashWiz");
-    const rows = D.staff.map(account => `<tr><td><strong>${esc(account.email || "-")}</strong><small>Joined ${esc(new Date(account.created_at).toLocaleDateString("en-PH"))}</small></td>
-      <td>${account.role === "admin" ? '<span class="pill">Admin</span>' : "Facility"}</td><td>${account.role === "admin" ? "All shops" : esc(shopName(account.shop_id))}</td><td>${statusPill(account.status)}</td>
-      <td>${account.user_id === me.id || account.role === "admin" ? "" : account.status === "active"
+    setTitle("Accounts", "Super admins, shop owners, staff and applicants");
+    const rank = account => account.role === "admin" ? 0 : account.shop_id ? 1 : 2;
+    const sorted = [...D.staff].sort((x, y) => rank(x) - rank(y)
+      || shopName(x.shop_id).localeCompare(shopName(y.shop_id))
+      || (x.role === "owner" ? 0 : 1) - (y.role === "owner" ? 0 : 1)
+      || new Date(x.created_at) - new Date(y.created_at));
+    const rows = sorted.map(account => {
+      const manageable = account.user_id !== me.id && (account.role === "owner" || (account.role === "staff" && account.shop_id));
+      return `<tr><td><strong>${esc(account.email || "-")}</strong><small>${account.name ? `${esc(account.name)} / ` : ""}Joined ${esc(new Date(account.created_at).toLocaleDateString("en-PH"))}</small></td>
+      <td>${esc(accountType(account))}</td><td>${account.role === "admin" ? "All shops" : account.shop_id ? esc(shopName(account.shop_id)) : "-"}</td><td>${statusPill(account.status)}</td>
+      <td>${!manageable ? "" : account.status === "active"
         ? `<button class="btn sm danger" type="button" data-account-status="disabled" data-account="${esc(account.user_id)}">Turn off</button>`
-        : `<button class="btn sm primary" type="button" data-account-status="active" data-account="${esc(account.user_id)}">Turn on</button>`}</td></tr>`).join("");
+        : `<button class="btn sm primary" type="button" data-account-status="active" data-account="${esc(account.user_id)}">Turn on</button>`}</td></tr>`;
+    }).join("");
     $("adminView").innerHTML = `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Account</th><th>Type</th><th>Shop</th><th>Status</th><th></th></tr></thead>
       <tbody>${rows || '<tr><td colspan="5" class="empty">No accounts yet.</td></tr>'}</tbody></table></div>
-      <p class="note" style="color:var(--muted)">Turning a facility off also pauses its shop, so customers can't book there. Turning it back on reopens the shop.</p>`;
+      <p class="note" style="color:var(--muted)">Turning a shop owner off also pauses their shop, so customers can't book there. Turning them back on reopens it. Turning off a staff member only stops that person from signing in.</p>`;
   }
 
+  // Chat between WashWiz (admin) and each laundry shop.
   function chats() {
-    setTitle("Chats", "Customer conversations across all shops");
-    const thread = D.threads.find(t => t.id === ui.thread) || D.threads[0];
-    ui.thread = thread?.id || null;
-    const msgs = thread ? D.messages.filter(m => m.thread_id === thread.id) : [];
-    $("adminView").innerHTML = `<div class="admin-chat"><div>${D.threads.map(t => `<button class="thread ${t.id === ui.thread ? "active" : ""}" type="button" data-thread="${esc(t.id)}">
-        <strong>${esc(t.customer)}</strong> ${statusPill(t.status)}<small>${esc(shopName(t.shop_id))} / ${esc(t.order_id)}</small><small>${esc(t.preview)}</small></button>`).join("") || '<p class="empty">No chats yet.</p>'}</div>
-      <div class="admin-card">${thread ? `<strong>${esc(thread.customer)}</strong><small style="display:block;color:var(--muted)">${esc(shopName(thread.shop_id))} / Order ${esc(thread.order_id)}</small>
-        <div class="messages" id="adminMessages">${msgs.map(m => `<div class="msg ${m.sender === "Admin" ? "me" : ""}">${esc(m.body)}<small>${m.sender === "Admin" ? "Shop / WashWiz" : "Customer"} / ${esc(db.clock(m.created_at))}</small></div>`).join("")}</div>
-        <form class="composer" id="adminReply"><input id="adminReplyInput" maxlength="2000" placeholder="Reply as WashWiz support"><button class="btn primary" type="submit">Send</button></form>`
-        : '<p class="empty">Pick a conversation.</p>'}</div></div>`;
+    setTitle("Chats", "Conversations with the laundry shops on WashWiz");
+    const lastOf = id => [...D.shopMessages].reverse().find(m => m.shop_id === id);
+    const unread = id => D.shopMessages.filter(m => m.shop_id === id && m.sender === "Facility" && !m.read_by_admin).length;
+    const shops = [...D.shops].sort((x, y) => (lastOf(y)?.id || 0) - (lastOf(x)?.id || 0));
+    if (!shops.some(shop => shop.id === ui.chatShop)) ui.chatShop = shops[0]?.id || null;
+    const shop = D.shops.find(item => item.id === ui.chatShop);
+    const msgs = D.shopMessages.filter(m => m.shop_id === ui.chatShop);
+    const owner = shop && D.staff.find(account => account.shop_id === shop.id);
+    $("adminView").innerHTML = `<div class="admin-chat"><div>${shops.map(item => {
+        const last = lastOf(item.id);
+        const count = unread(item.id);
+        return `<button class="thread ${item.id === ui.chatShop ? "active" : ""}" type="button" data-chat-shop="${esc(item.id)}">
+          <strong>${esc(item.name)}</strong> ${count ? `<span class="pill bad">${count} new</span>` : ""}
+          <small>${esc(D.staff.find(account => account.shop_id === item.id)?.email || "No owner account")}</small>
+          <small>${last ? `${last.sender === "Admin" ? "You: " : ""}${esc(last.body)}` : "No messages yet"}</small></button>`;
+      }).join("") || '<p class="empty">No shops yet.</p>'}</div>
+      <div class="admin-card">${shop ? `<strong>${esc(shop.name)}</strong> ${statusPill(shop.status)}<small style="display:block;color:var(--muted)">${esc(owner?.email || "No owner account yet")}</small>
+        <div class="messages" id="adminMessages">${msgs.map(m => `<div class="msg ${m.sender === "Admin" ? "me" : ""}">${esc(m.body)}<small>${m.sender === "Admin" ? "WashWiz" : esc(shop.name)} / ${esc(new Date(m.created_at).toLocaleString("en-PH", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</small></div>`).join("") || '<p class="empty">Start the conversation with this shop.</p>'}</div>
+        <form class="composer" id="adminReply"><input id="adminReplyInput" maxlength="2000" placeholder="Message ${esc(shop.name)}"><button class="btn primary" type="submit">Send</button></form>`
+        : '<p class="empty">Pick a shop.</p>'}</div></div>`;
     const box = $("adminMessages");
     if (box) box.scrollTop = box.scrollHeight;
+    markRead();
+  }
+
+  // Opening a shop's conversation marks that shop's messages as read by the admin.
+  async function markRead() {
+    const ids = D.shopMessages.filter(m => m.shop_id === ui.chatShop && m.sender === "Facility" && !m.read_by_admin).map(m => m.id);
+    if (!ids.length) return;
+    D.shopMessages.forEach(m => { if (ids.includes(m.id)) m.read_by_admin = true; });
+    await db.client.from("shop_messages").update({ read_by_admin: true }).in("id", ids);
   }
 
   // ---------- actions ----------
@@ -159,6 +354,10 @@
       document.querySelectorAll("[data-admin-view]").forEach(button => button.classList.toggle("active", button === nav));
       render();
     }
+    const payFilter = event.target.closest("[data-pay-filter]");
+    if (payFilter) { ui.payFilter = payFilter.dataset.payFilter; render(); }
+    const planSave = event.target.closest("[data-plan-save]");
+    if (planSave) { savePlan(planSave); return; }
     const openShop = event.target.closest("[data-open-shop]");
     if (openShop) { ui.openShop = ui.openShop === openShop.dataset.openShop ? null : openShop.dataset.openShop; render(); }
     const shopButton = event.target.closest("[data-shop-status]");
@@ -171,13 +370,37 @@
     if (accountButton) {
       accountButton.disabled = true;
       const status = accountButton.dataset.accountStatus;
-      const { data: account, error } = await db.client.from("staff").update({ status }).eq("user_id", accountButton.dataset.account).select().single();
+      const account = D.staff.find(item => item.user_id === accountButton.dataset.account);
+      const { error } = await db.client.from("staff").update({ status }).eq("user_id", accountButton.dataset.account);
       if (error) { accountButton.disabled = false; fail(error); return; }
-      if (account?.shop_id) await db.client.from("shops").update({ status: status === "active" ? "Active" : "Paused" }).eq("id", account.shop_id);
-      toast(status === "active" ? "Facility turned on and its shop reopened." : "Facility turned off and its shop paused.");
+      // Only an owner's account controls the shop; a staff member's account never pauses it.
+      if (account?.role === "owner" && account.shop_id) {
+        await db.client.from("shops").update({ status: status === "active" ? "Active" : "Paused" }).eq("id", account.shop_id);
+        toast(status === "active" ? "Owner turned on and their shop reopened." : "Owner turned off and their shop paused.");
+      } else toast(status === "active" ? "Staff member can sign in again." : "Staff member turned off.");
     }
-    const thread = event.target.closest("[data-thread]");
-    if (thread) { ui.thread = thread.dataset.thread; render(); }
+    const chatShop = event.target.closest("[data-chat-shop]");
+    if (chatShop) { ui.chatShop = chatShop.dataset.chatShop; render(); }
+    const appTab = event.target.closest("[data-app-tab]");
+    if (appTab) {
+      ui.appTab = appTab.dataset.appTab;
+      ui.appId = D.applications.find(app => app.status === ui.appTab)?.id || null;
+      render();
+    }
+    const appItem = event.target.closest("[data-app]");
+    if (appItem) { ui.appId = appItem.dataset.app; render(); }
+    if (event.target.closest("#appApprove")) review(true);
+    if (event.target.closest("#appDecline")) review(false);
+    const resend = event.target.closest("#appResend");
+    if (resend) {
+      const app = D.applications.find(item => item.id === ui.appId);
+      if (!app) return;
+      resend.disabled = true;
+      const sent = await sendEmail(app.status, app.id);
+      resend.disabled = false;
+      if (sent) toast(`Email sent to ${app.email || "the applicant"}.`);
+      else toast("The email couldn't be sent. Try again in a moment.", true);
+    }
   });
 
   document.addEventListener("change", async event => {
@@ -197,10 +420,9 @@
     event.preventDefault();
     const input = $("adminReplyInput");
     const body = input.value.trim();
-    if (!body || !ui.thread) return;
-    const { error } = await db.client.from("support_messages").insert({ thread_id: ui.thread, sender: "Admin", body });
+    if (!body || !ui.chatShop) return;
+    const { error } = await db.client.from("shop_messages").insert({ shop_id: ui.chatShop, sender: "Admin", body });
     if (error) { fail(error); return; }
-    await db.client.from("support_threads").update({ preview: body, status: "active", urgency: "Live Active", updated_at: new Date().toISOString() }).eq("id", ui.thread);
     input.value = "";
     input.blur();
   });
@@ -222,7 +444,7 @@
     await load();
     const refresh = db.debounce(load, 300);
     const channel = db.client.channel("admin-all");
-    ["shops", "machines", "bookings", "staff", "support_threads", "support_messages"].forEach(table =>
+    ["shops", "machines", "bookings", "staff", "shop_messages", "applications", "payments", "plans"].forEach(table =>
       channel.on("postgres_changes", { event: "*", schema: "public", table }, refresh));
     channel.subscribe();
   })();

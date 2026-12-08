@@ -1,4 +1,4 @@
-/* WashWiz admin portal: staff-login.html and staff.html (not linked from the public site). */
+/* WashWiz admin portal: staff-login.html and superadmin.html (not linked from the public site). */
 /* Same tokens as css/theme.css (body.washwiz-theme), so the admin portal matches the facility app. */
 :root {
   --canvas: #e8eef7;
@@ -137,3 +137,13 @@ table.admin-table { width: 100%; border-collapse: collapse; }
   .admin-side-foot { margin: 0; width: 100%; }
   .admin-chat { grid-template-columns: 1fr; }
 }
+.admin-reason { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.admin-reason textarea { min-height: 84px; resize: vertical; border: 1px solid #ffffff66; border-radius: var(--control-radius); background: var(--surface-muted); box-shadow: var(--pressed); padding: 10px 12px; font: inherit; color: var(--ink); }
+
+/* Payments and Plans & prices */
+.pill.test { background: var(--warn-soft); color: var(--warn); font-size: 11px; padding: 2px 8px; }
+.thread .pill { margin-top: 6px; font-size: 11px; padding: 2px 10px; }
+.admin-price { width: 150px; padding: 8px 12px; border: 1px solid #ffffff66; border-radius: var(--control-radius); background: var(--surface-muted); box-shadow: var(--pressed); font: inherit; color: var(--ink); }
+.admin-price:disabled { opacity: .6; }
+.admin-check { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.admin-note { margin: 12px 2px 0; color: var(--muted); font-size: 13px; }

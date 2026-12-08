@@ -12,7 +12,7 @@ function dashboardIcon(name) {
   return `<span class="dashboard-icon icon-${name}" aria-hidden="true"></span>`;
 }
 
-const hasNeumorphicFacilityTheme = ["dashboard", "bookings", "customers", "support", "revenue", "settings"].includes(requestedFacilityPage);
+const hasNeumorphicFacilityTheme = ["dashboard", "bookings", "customers", "support", "revenue", "settings", "team", "billing"].includes(requestedFacilityPage);
 const dashboardNavIcon = name => hasNeumorphicFacilityTheme ? dashboardIcon(name) : "";
 
 if (requestedFacilityPage !== "dashboard" && !hasFacilitySession) {
@@ -93,11 +93,10 @@ const facilityPageMarkup = `
         </form>
 
         <form id="registerForm" class="auth-form hidden">
-          <label>Facility (shop) name<input id="facilityName" type="text" maxlength="100" placeholder="e.g. Sunshine Laundromat" required></label>
           <label>Facility email<input id="facilityEmail" type="email" autocomplete="username" required></label>
           <label>Password<input id="facilityPassword" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" required></label>
-          <button class="primary-btn" type="submit">Create Facility</button>
-          <small class="auth-note">For laundry shop owners. Your shop is created when you register, then add your machines and prices.</small>
+          <button class="primary-btn" type="submit">Create Account</button>
+          <small class="auth-note">For laundry shop owners. After you register, apply on Billing. Your shop opens once WashWiz approves it and you choose a plan.</small>
         </form>
         <p id="authMessage" class="verification-message auth-message" role="status" aria-live="polite"></p>
 
@@ -115,8 +114,10 @@ const facilityPageMarkup = `
           <a class="nav-link active" href="dashboard.html" data-page-link="dashboard" aria-current="page">${dashboardNavIcon("layout-dashboard")}Dashboard</a>
           <a class="nav-link" href="bookings.html" data-page-link="bookings">${dashboardNavIcon("calendar-days")}Bookings</a>
           <a class="nav-link" href="details.html" data-page-link="customers">${dashboardNavIcon("users")}Customers</a>
-          <a class="nav-link" href="revenue.html" data-page-link="revenue">${dashboardNavIcon("dollar-sign")}Revenue</a>
+          <a class="nav-link owner-only" href="revenue.html" data-page-link="revenue">${dashboardNavIcon("dollar-sign")}Revenue</a>
           <a class="nav-link live-support-link" href="support.html" data-page-link="support">${dashboardNavIcon("message-circle")}Live Support <span id="supportBadge">0</span></a>
+          <a class="nav-link owner-only" href="team.html" data-page-link="team">${dashboardNavIcon("users")}Staff</a>
+          <a class="nav-link owner-only" href="billing.html" data-page-link="billing">${dashboardNavIcon("credit-card")}Billing</a>
           <a class="nav-link" href="settings.html" data-page-link="settings">${dashboardNavIcon("settings")}Settings</a>
         </nav>
         ${["dashboard", "settings"].includes(requestedFacilityPage) ? `
@@ -132,18 +133,18 @@ const facilityPageMarkup = `
         </div>` : ""}
         ${requestedFacilityPage === "customers" ? `
         <div class="customers-station">
-          <div><span>Station Status</span><strong class="station-online">Online</strong></div>
+          <div><span>Live updates</span><strong class="station-online">Connecting</strong></div>
           <small id="customerStationStatus">Checking machines</small>
         </div>` : ""}
         ${requestedFacilityPage === "support" ? `
         <div class="support-station">
-          <div><span>Kiosk Server</span><strong class="station-online">Online</strong></div>
-          <small>Customer chat is connected</small>
+          <div><span>Live chat</span><strong class="station-online">Connecting</strong></div>
+          <small>Customer and WashWiz chats</small>
         </div>` : ""}
         ${requestedFacilityPage === "revenue" ? `
         <div class="revenue-station">
-          <div><span>Reports</span><strong class="station-online">Synced</strong></div>
-          <small id="revenueStationStatus">Updated just now</small>
+          <div><span>Reports</span><strong class="station-online">Connecting</strong></div>
+          <small id="revenueStationStatus">Loading...</small>
         </div>` : ""}
       </aside>
       ${hasNeumorphicFacilityTheme ? '<button class="dashboard-menu-backdrop" type="button" tabindex="-1" aria-label="Close navigation"></button>' : ""}
@@ -162,8 +163,11 @@ const facilityPageMarkup = `
             <button class="secondary-btn compact logout-btn" type="button" id="logoutButton">${hasNeumorphicFacilityTheme ? dashboardIcon("log-out") : ""}Log Out</button>
           </div>
         </header>
+        <div id="planBanner" class="plan-banner" role="status" hidden></div>
 
         <section id="settings" class="view"></section>
+        <section id="team" class="view"></section>
+        <section id="billing" class="view"></section>
         <section id="dashboard" class="view active-view">
           <div class="metrics-grid" id="metrics"></div>
           <div class="section-head">

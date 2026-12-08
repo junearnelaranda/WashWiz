@@ -9,7 +9,7 @@
   const tabs = [["profile", "Facility Profile", "user-round"], ["services", "Services & Prices", "dollar-sign"], ["stores", "Franchises & Stores", "layout-dashboard"], ["branch", "Branch Details", "calendar-days"], ["security", "Security & Access", "circle-check"], ["notifications", "Notifications", "bell"]];
   const field = (label, id, type = "text", extra = "") => `<label>${label}<input id="${id}" name="${id}" type="${type}" ${extra}></label>`;
   byId("settings").innerHTML = `
-    <div class="settings-tabs" role="tablist" aria-label="Settings sections">${tabs.map(([id, label, icon], index) => `<button id="settingsTab-${id}" type="button" role="tab" aria-controls="settingsPanel-${id}" aria-selected="${index === 0}" tabindex="${index === 0 ? 0 : -1}" data-settings-tab="${id}">${dashboardIcon(icon)}${label}</button>`).join("")}</div>
+    <div class="settings-tabs" role="tablist" aria-label="Settings sections">${tabs.map(([id, label, icon], index) => `<button id="settingsTab-${id}" type="button" role="tab" aria-controls="settingsPanel-${id}" aria-selected="${index === 0}" tabindex="${index === 0 ? 0 : -1}" data-settings-tab="${id}" class="${id === "security" ? "" : "owner-only"}">${dashboardIcon(icon)}${label}</button>`).join("")}</div>
     <form id="settingsForm" novalidate>
       <section class="settings-panel" id="settingsPanel-profile" role="tabpanel" aria-labelledby="settingsTab-profile">
         <div class="settings-section"><div class="settings-section-head"><h3>Facility Profile</h3><span class="status-pill success">Facility Account</span></div>
@@ -22,7 +22,7 @@
           ${field("Facility email", "settingsEmail", "email", 'autocomplete="email" maxlength="120" required')}
           ${field("Facility phone", "settingsPhone", "tel", 'autocomplete="tel" maxlength="30"')}
           ${field("Account type", "settingsRole", "text", 'value="Facility" readonly')}
-          <label>Facility ID<div class="settings-copy-row"><input id="settingsAccountId" value="WW-FACILITY-001" readonly><button class="secondary-btn" id="settingsCopyId" type="button" title="Copy facility ID">Copy</button></div></label>
+          <label>Shop ID<div class="settings-copy-row"><input id="settingsAccountId" value="" readonly><button class="secondary-btn" id="settingsCopyId" type="button" title="Copy facility ID">Copy</button></div></label>
         </div></div>
       </section>
       <section class="settings-panel" id="settingsPanel-services" role="tabpanel" aria-labelledby="settingsTab-services" hidden>
@@ -30,9 +30,13 @@
           <div id="servicesList" class="settings-services-list"></div>
           <div class="settings-security-action"><div><strong id="servicesState">Saved</strong><small>Changes here are saved separately and go live for customers immediately.</small></div><div class="settings-actions"><button type="button" class="secondary-btn" id="servicesDiscard">Discard</button><button type="button" class="primary-btn" id="servicesSave">${dashboardIcon("circle-check")}Save Services</button></div></div>
         </div>
+        <div class="settings-section"><div class="settings-section-head"><div><h3>Add-ons</h3><p>Extras you sell with a wash (detergent, softener, dryer sheets). Used on walk-in bookings.</p></div><button type="button" id="addonsAdd" class="primary-btn">${dashboardIcon("plus")}Add Add-on</button></div>
+          <div id="addonsList" class="settings-services-list"></div>
+          <div class="settings-security-action"><div><strong id="addonsState">Saved</strong><small>Saved separately from the rest of Settings.</small></div><div class="settings-actions"><button type="button" class="secondary-btn" id="addonsDiscard">Discard</button><button type="button" class="primary-btn" id="addonsSave">${dashboardIcon("circle-check")}Save Add-ons</button></div></div>
+        </div>
       </section>
       <section class="settings-panel" id="settingsPanel-stores" role="tabpanel" aria-labelledby="settingsTab-stores" hidden>
-        <div class="settings-section"><div class="settings-section-head"><div><h3>Franchise Stores</h3><p id="settingsStoreCount"></p></div><button type="button" id="settingsAddStore" class="primary-btn">${dashboardIcon("plus")}Register Store</button></div><div id="settingsStoreList" class="settings-store-list"></div></div>
+        <div class="settings-section"><div class="settings-section-head"><div><h3>Your Shop</h3><p id="settingsStoreCount"></p></div></div><div id="settingsStoreList" class="settings-store-list"></div></div>
       </section>
       <section class="settings-panel" id="settingsPanel-branch" role="tabpanel" aria-labelledby="settingsTab-branch" hidden>
         <div class="settings-section"><div class="settings-section-head"><h3>Branch Profile</h3><a class="secondary-btn" href="customer.html">Customer Portal${dashboardIcon("chevron-right")}</a></div>
@@ -40,7 +44,7 @@
           ${field("Shop name", "settingsShopName", "text", 'maxlength="100" required')}
           ${field("Street address", "settingsAddress", "text", 'autocomplete="street-address" maxlength="200"')}
           ${field("Customer hotline", "settingsHotline", "tel", 'maxlength="30"')}
-          ${field("Registered machines", "settingsMachines", "number", 'min="0" max="999" step="1" required')}
+          ${field("Registered machines", "settingsMachines", "number", 'min="0" max="999" step="1" readonly title="Add or remove machines on the Dashboard"')}
           ${field("Opening time", "settingsOpens", "time", 'required')}
           ${field("Closing time", "settingsCloses", "time", 'required')}
         </div></div>
@@ -99,8 +103,8 @@
   }
   function renderStores() {
     const active = draft.stores.filter(store => store.status === "Active").length;
-    byId("settingsStoreCount").textContent = `${draft.stores.length} registered / ${active} active`;
-    byId("settingsStoreList").innerHTML = draft.stores.map(store => `<article class="settings-store"><div class="settings-store-icon">${dashboardIcon("layout-dashboard")}</div><div class="settings-store-copy"><h4>${escape(store.name)}</h4><small>${escape(store.id)} / ${store.machines} machines</small><p>${escape(store.address || "No address added")}</p></div><span class="status-pill ${store.status === "Active" ? "success" : "warning"}">${store.status}</span><div class="settings-actions"><button type="button" class="secondary-btn" data-edit-store="${escape(store.id)}">Edit Details</button><button type="button" class="secondary-btn" data-toggle-store="${escape(store.id)}">${store.status === "Active" ? "Pause" : "Resume"}</button></div></article>`).join("");
+    byId("settingsStoreCount").textContent = active ? "Open to customers on WashWiz" : "Paused by WashWiz. Message WashWiz Support in Live Support.";
+    byId("settingsStoreList").innerHTML = draft.stores.map(store => `<article class="settings-store"><div class="settings-store-icon">${dashboardIcon("layout-dashboard")}</div><div class="settings-store-copy"><h4>${escape(store.name)}</h4><small>${escape(store.id)} / ${store.machines} machines</small><p>${escape(store.address || "No address added")}</p></div><span class="status-pill ${store.status === "Active" ? "success" : "warning"}">${store.status}</span><div class="settings-actions"><button type="button" class="secondary-btn" data-edit-store="${escape(store.id)}">Edit Details</button></div></article>`).join("");
   }
   function render() {
     byId("settingsForm").querySelectorAll("input").forEach(input => input.setCustomValidity(""));
@@ -157,7 +161,7 @@
     updateState();
   });
   byId("settingsSelectedStore").addEventListener("change", event => { draft.selectedStore = event.target.value; renderBranch(); updateState(); });
-  byId("settingsForm").addEventListener("submit", event => {
+  byId("settingsForm").addEventListener("submit", async event => {
     event.preventDefault();
     for (const id of ["settingsFacilityName", "settingsShopName"]) {
       byId(id).setCustomValidity(byId(id).value.trim() ? "" : "This field is required.");
@@ -172,8 +176,17 @@
       draft.selectedStore = invalidStore.id; renderBranch(); showTab("branch"); feedback("Complete the branch details before saving.", true); return;
     }
     for (const field of Object.values(profileFields)) draft.profile[field] = draft.profile[field].trim();
+    const store = currentStore();
+    const shop = window.WashWizCurrentShop;
+    if (shop && ["name", "address", "hotline", "opens", "closes"].some(key => String(store[key] || "") !== String(shop[key] || (key === "opens" ? "07:00" : key === "closes" ? "21:00" : "")))) {
+      byId("settingsSave").disabled = true;
+      const { error } = await window.WashWizDB.client.rpc("update_my_shop", { p_shop: shop.id, p_name: store.name.trim(), p_address: store.address.trim(), p_hotline: store.hotline.trim(), p_opens: store.opens, p_closes: store.closes });
+      byId("settingsSave").disabled = false;
+      if (error) { feedback(window.WashWizDB.errorText(error), true); return; }
+      Object.assign(shop, { name: store.name.trim(), address: store.address.trim(), hotline: store.hotline.trim(), opens: store.opens, closes: store.closes });
+    }
     try {
-      saved = preferences.save(draft); draft = structuredClone(saved); render(); feedback("Settings saved on this browser.");
+      saved = preferences.save(draft); draft = structuredClone(saved); render(); feedback("Settings saved. Shop details are live for customers.");
     } catch { feedback("Settings could not be saved. Check that browser storage is available.", true); }
   });
   byId("settingsDiscard").addEventListener("click", () => { photoVersion++; draft = structuredClone(saved); render(); feedback("Changes discarded."); });
@@ -188,7 +201,6 @@
     catch { byId("settingsAccountId").focus(); byId("settingsAccountId").select(); feedback("Account ID selected for copying."); }
   });
   byId("settingsSignOut").addEventListener("click", () => { photoVersion++; draft = structuredClone(saved); logOutFacility(); });
-  byId("settingsAddStore").addEventListener("click", registerStore);
   document.addEventListener("click", event => {
     const target = event.target.closest('a[href], #logoutButton, .nav-book, #settingsSignOut');
     if (!target || !dirty() || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -288,8 +300,65 @@
     renderServices();
     feedback("Services saved. Customers see your new prices now.");
   });
-  document.addEventListener("washwiz:data", () => { if (!servicesDirty()) renderServices(); });
+  // ----- Add-ons (detergent, softener...) used on walk-in bookings -----
+  let addons = null; // null = show what is saved for the shop
+  const savedAddons = () => (Array.isArray(window.WashWizCurrentShop?.addons) ? window.WashWizCurrentShop.addons : []).map(item => ({ name: item.name, price: item.price, desc: item.desc || "" }));
+  const addonsDirty = () => addons !== null;
+  function renderAddons() {
+    const list = addons || savedAddons();
+    byId("addonsList").innerHTML = list.length ? list.map((item, index) => `<div class="settings-fields settings-service-row addon-row">
+        <label>Add-on name<input data-addon-field="name" data-addon-index="${index}" maxlength="60" value="${escape(item.name)}" placeholder="e.g. Fabric Softener"></label>
+        <label>Price (PHP)<input data-addon-field="price" data-addon-index="${index}" type="number" min="0" step="1" value="${escape(item.price)}"></label>
+        <label>Description (optional)<input data-addon-field="desc" data-addon-index="${index}" maxlength="120" value="${escape(item.desc)}" placeholder="Shown to customers"></label>
+        <button type="button" class="secondary-btn" data-addon-remove="${index}">${dashboardIcon("x")}Remove</button>
+      </div>`).join("") : '<p class="dashboard-empty">No add-ons yet. Walk-in bookings skip the add-on step until you add some.</p>';
+    byId("addonsState").textContent = addonsDirty() ? "Unsaved add-on changes" : `${list.length} add-on${list.length === 1 ? "" : "s"} available on walk-ins`;
+    byId("addonsDiscard").disabled = !addonsDirty();
+    byId("addonsSave").disabled = !addonsDirty();
+  }
+  const editAddons = () => { if (!addons) addons = savedAddons(); return addons; };
+  byId("addonsList").addEventListener("input", event => {
+    const index = event.target.dataset.addonIndex;
+    if (index === undefined) return;
+    event.stopPropagation();
+    editAddons()[Number(index)][event.target.dataset.addonField] = event.target.value;
+    byId("addonsState").textContent = "Unsaved add-on changes";
+    byId("addonsDiscard").disabled = false;
+    byId("addonsSave").disabled = false;
+  });
+  byId("addonsList").addEventListener("click", event => {
+    const remove = event.target.closest("[data-addon-remove]");
+    if (!remove) return;
+    editAddons().splice(Number(remove.dataset.addonRemove), 1);
+    renderAddons();
+  });
+  byId("addonsAdd").addEventListener("click", () => {
+    editAddons().push({ name: "", price: "", desc: "" });
+    renderAddons();
+    byId("addonsList").querySelector(".settings-service-row addon-row:last-child input")?.focus();
+  });
+  byId("addonsDiscard").addEventListener("click", () => { addons = null; renderAddons(); });
+  byId("addonsSave").addEventListener("click", async () => {
+    const clean = editAddons().map(item => ({ name: String(item.name).trim(), price: Number(item.price), desc: String(item.desc || "").trim() }));
+    if (clean.some(item => !item.name)) { feedback("Every add-on needs a name.", true); return; }
+    if (clean.some(item => item.price === "" || Number.isNaN(item.price) || item.price < 0)) { feedback("Every add-on needs a price of 0 or more.", true); return; }
+    byId("addonsSave").disabled = true;
+    const { error } = await window.WashWizDB.client.rpc("set_shop_addons", { p_shop: facility.shop.id, p_addons: clean });
+    if (error) { byId("addonsSave").disabled = false; feedback(window.WashWizDB.errorText(error), true); return; }
+    window.WashWizCurrentShop.addons = clean;
+    addons = null;
+    renderAddons();
+    feedback("Add-ons saved.");
+  });
+  document.addEventListener("washwiz:data", () => {
+    if (!servicesDirty()) renderServices();
+    if (!addonsDirty()) renderAddons();
+    byId("settingsAccountId").value = window.WashWizCurrentShop?.id || "";
+    if (window.WashWizRole === "staff") showTab("security"); // staff only change their own password here
+    if (!dirty()) { saved = preferences.load(); draft = structuredClone(saved); render(); }
+  });
 
   renderServices();
+  renderAddons();
   render();
 })();
