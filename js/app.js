@@ -899,6 +899,11 @@ async function enterFacility() {
   const shopId = facility.staff?.shop_id;
   const role = facility.staff?.role;
   const isApplicant = role === "staff" && facility.staff?.status === "pending" && !shopId;
+  // A signed-in super admin (e.g. after clicking a home page Prices button) goes to their console; signing out here would end their session everywhere.
+  if (role === "admin" && facility.staff?.status !== "disabled") {
+    location.replace("superadmin.html");
+    return false;
+  }
   const problem = !facility.staff ? "This account is not a WashWiz facility."
     : role === "admin" ? "Admin accounts sign in on the WashWiz staff login, not here."
     : !["owner", "staff"].includes(role) ? "This account is not a WashWiz facility."

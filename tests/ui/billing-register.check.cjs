@@ -65,6 +65,20 @@ const authShown = page => page.waitForSelector("#auth:not(.hidden)", { timeout: 
     assert.deepEqual(errors, [], "no page errors (owner)");
     await page.close();
 
+    // ---------- 5 · Signed-in super admin is sent to their console, not signed out ----------
+    {
+      const adminPage = await context.newPage();
+      const { calls } = await fakeSupabase(adminPage, {
+        user: { id: "u-admin", email: "superadmin@washwiz.test", aud: "authenticated", role: "authenticated" },
+        staff: [{ user_id: "u-admin", email: "superadmin@washwiz.test", role: "admin", status: "active", shop_id: null, created_at: "2026-12-08T00:00:00Z" }],
+        plans: plans()
+      });
+      await adminPage.goto(pageUrl("billing.html") + "#register");
+      await adminPage.waitForURL(/superadmin\.html/, { timeout: 15000 });
+      assert.equal(calls.filter(call => call.path.startsWith("auth/logout")).length, 0, "admin is not signed out");
+      await adminPage.close();
+    }
+
     console.log("billing register: ok");
   } finally {
     await browser.close();
