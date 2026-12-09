@@ -679,6 +679,9 @@ document.addEventListener("click", event => {
   }
 });
 
+// The home page's Prices buttons open billing.html#register: start on the Register tab.
+if (location.hash === "#register") document.querySelector('[data-auth-tab="register"]')?.click();
+
 function authMessage(text, isError = false) {
   const node = byId("authMessage");
   node.textContent = text;
