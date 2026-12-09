@@ -15,7 +15,8 @@ function dashboardIcon(name) {
 const hasNeumorphicFacilityTheme = ["dashboard", "bookings", "customers", "support", "revenue", "settings", "team", "billing"].includes(requestedFacilityPage);
 const dashboardNavIcon = name => hasNeumorphicFacilityTheme ? dashboardIcon(name) : "";
 
-if (requestedFacilityPage !== "dashboard" && !hasFacilitySession) {
+// Dashboard and Billing show the sign-in form to signed-out visitors (Billing is linked from the home page); other pages send them home.
+if (!["dashboard", "billing"].includes(requestedFacilityPage) && !hasFacilitySession) {
   location.replace(new URL("index.html", location.href));
 }
 
