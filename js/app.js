@@ -381,16 +381,22 @@ function todayISO() {
   return new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10); // Asia/Manila
 }
 
+// Revenue is money the shop has collected: walk-ins pay at the cash desk, other bookings once marked Paid or Completed.
+function isCollected(booking) {
+  if (booking.status === "Cancelled") return false;
+  return booking.source === "walk-in" || ["Paid", "Completed"].includes(booking.status);
+}
+
 function countedBookings() {
-  return state.bookings.filter(booking => booking.status !== "Cancelled");
+  return state.bookings.filter(isCollected);
 }
 
 function renderMetrics() {
   const available = machines.filter(machine => machine.status === "available").length;
   const occupied = machines.filter(machine => machine.status === "occupied").length;
   const service = machines.filter(machine => machine.status === "maintenance").length;
-  const today = countedBookings().filter(booking => booking.date === todayISO());
-  const todayRevenue = today.reduce((sum, booking) => sum + booking.total, 0);
+  const today = state.bookings.filter(booking => booking.date === todayISO() && booking.status !== "Cancelled");
+  const todayRevenue = countedBookings().filter(booking => booking.date === todayISO()).reduce((sum, booking) => sum + booking.total, 0);
   const allRevenue = countedBookings().reduce((sum, booking) => sum + booking.total, 0);
   const averageTicket = countedBookings().length ? Math.round(allRevenue / countedBookings().length) : 0;
   const open = state.bookings.filter(booking => !db.DONE.includes(booking.status) && booking.status !== "Paid").length;
@@ -413,7 +419,7 @@ function renderMetrics() {
     </article>
   `).join("");
   byId("revenueMetrics").innerHTML = [
-    ["Total Revenue", money(allRevenue), "All bookings, excluding cancelled"],
+    ["Total Revenue", money(allRevenue), "Paid bookings and walk-ins"],
     ["Average Ticket Size", money(averageTicket), "Per booking"],
     ["Total Transactions", countedBookings().length, `${state.bookings.filter(booking => booking.source === "walk-in").length} walk-ins`],
     ["Active Customers", customers().length, "Unique customer names"]
@@ -430,7 +436,7 @@ function customers() {
   state.bookings.forEach(booking => {
     const current = map.get(booking.customer) || { name: booking.customer, contact: booking.contact, count: 0, spend: 0, last: booking.time };
     current.count += 1;
-    current.spend += booking.total;
+    if (isCollected(booking)) current.spend += booking.total;
     map.set(booking.customer, current);
   });
   return [...map.values()];

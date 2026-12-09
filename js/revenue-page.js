@@ -15,7 +15,7 @@
 
   function exportRevenue() {
     const rows = [["Date & Time", "Customer", "Machine", "Payment Method", "Amount"]];
-    state.bookings.filter(booking => booking.status !== "Cancelled").forEach(booking => rows.push([booking.time, booking.customer, booking.machine, booking.source === "walk-in" ? "Cash desk" : "Pay at shop", money(booking.total)]));
+    countedBookings().forEach(booking => rows.push([booking.time, booking.customer, booking.machine, booking.source === "walk-in" ? "Cash desk" : "Pay at shop", money(booking.total)]));
     const blob = new Blob([rows.map(row => row.map(csvValue).join(",")).join("\n")], { type: "text/csv;charset=utf-8" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
