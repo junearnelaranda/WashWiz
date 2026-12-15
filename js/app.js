@@ -75,6 +75,7 @@ function showLoadingBefore(callback, options = {}) {
 
 async function logOutFacility() {
   facility.user = null;
+  forgetSnapshot();
   sessionStorage.removeItem("washwizFacilityLoggedIn");
   stopLiveUpdates();
   await db.client.auth.signOut();
@@ -837,6 +838,43 @@ function stopLiveUpdates() {
   liveChannel = null;
 }
 
+// ---------- Instant pages ----------
+// Each page remembers, for this tab only, the shop data it last loaded. The next page shows that straight away and
+// then refreshes from the database, so moving between pages has no blank screen or wait. It is tied to the signed-in
+// account and dropped on sign-out; the full checks still run, and any problem sends the page to the sign-in card.
+const SNAPSHOT_KEY = "washwizFacilitySnapshot";
+function saveSnapshot(rows) {
+  try { sessionStorage.setItem(SNAPSHOT_KEY, JSON.stringify({ userId: facility.user?.id, staff: facility.staff, shopId: facility.shop.id, rows })); } catch { /* storage full or unavailable */ }
+}
+function readSnapshot(userId) {
+  try {
+    const snapshot = JSON.parse(sessionStorage.getItem(SNAPSHOT_KEY) || "null");
+    return snapshot && snapshot.userId === userId ? snapshot : null;
+  } catch { return null; }
+}
+function forgetSnapshot() {
+  try { sessionStorage.removeItem(SNAPSHOT_KEY); } catch { /* storage unavailable */ }
+}
+// Shows the page from the snapshot when it is safe to: an active owner or staff member, on a page their role can open.
+function showSnapshot(snapshot) {
+  const staff = snapshot.staff;
+  const page = document.body.dataset.page || "dashboard";
+  const shop = (snapshot.rows.shops || []).find(item => item.id === snapshot.shopId);
+  if (!staff || staff.status !== "active" || !["owner", "staff"].includes(staff.role) || staff.shop_id !== snapshot.shopId) return false;
+  if (!shop?.plan_ends_at || (staff.role === "staff" && OWNER_ONLY_PAGES.includes(page))) return false;
+  facility.staff = staff;
+  facility.shop = shop;
+  window.WashWizRole = staff.role;
+  document.body.classList.remove("role-owner", "role-staff", "role-applicant", "plan-locked");
+  document.body.classList.add(`role-${staff.role}`);
+  applyShopData(snapshot.rows);
+  setRoute(page);
+  byId("auth").classList.add("hidden");
+  byId("app").classList.remove("hidden");
+  finishLoading();
+  return true;
+}
+
 async function loadShopData() {
   const shopId = facility.shop.id;
   const [shopRes, machineRes, bookingRes, threadRes, adminChatRes] = await Promise.all([
@@ -848,17 +886,24 @@ async function loadShopData() {
   ]);
   const failed = shopRes.error || machineRes.error || bookingRes.error || threadRes.error || adminChatRes.error;
   if (failed) { console.error(failed); return; }
-  facility.shops = shopRes.data;
-  facility.shop = shopRes.data.find(shop => shop.id === shopId) || facility.shop;
   const threadIds = threadRes.data.map(thread => thread.id);
   const messageRes = threadIds.length
     ? await db.client.from("support_messages").select("*").in("thread_id", threadIds).order("id")
     : { data: [] };
-  db.replaceAll(machines, machineRes.data.map(machine => ({ ...machine, load: machine.load || "" })));
-  db.replaceAll(state.bookings, bookingRes.data.map(db.toBooking));
+  const rows = { shops: shopRes.data, machines: machineRes.data, bookings: bookingRes.data, threads: threadRes.data, messages: messageRes.data || [], adminChat: adminChatRes.data || [] };
+  applyShopData(rows);
+  saveSnapshot(rows);
+}
+
+function applyShopData(rows) {
+  const shopId = facility.shop.id;
+  facility.shops = rows.shops;
+  facility.shop = rows.shops.find(shop => shop.id === shopId) || facility.shop;
+  db.replaceAll(machines, rows.machines.map(machine => ({ ...machine, load: machine.load || "" })));
+  db.replaceAll(state.bookings, rows.bookings.map(db.toBooking));
   db.replaceAll(supportThreads, [
-    ...(isOwner() ? [washwizSupportThread(adminChatRes.data)] : []), // the WashWiz chat is for shop owners only
-    ...threadRes.data.map(thread => db.toThread(thread, (messageRes.data || []).filter(message => message.thread_id === thread.id)))
+    ...(isOwner() ? [washwizSupportThread(rows.adminChat)] : []), // the WashWiz chat is for shop owners only
+    ...rows.threads.map(thread => db.toThread(thread, rows.messages.filter(message => message.thread_id === thread.id)))
   ]);
   window.WashWizCurrentShop = facility.shop;
   window.WashWizCurrentUserEmail = facility.user?.email || "";
@@ -912,10 +957,13 @@ function renderPlanBanner() {
 
 function signOutWith(problem) {
   facility.user = null;
+  forgetSnapshot();
+  byId("app").classList.add("hidden"); // hide what the saved snapshot showed while signing out
   return db.client.auth.signOut().then(() => showSignIn(problem));
 }
 
 function showSignIn(problem) {
+  forgetSnapshot();
   sessionStorage.removeItem("washwizFacilityLoggedIn");
   byId("app").classList.add("hidden");
   byId("auth").classList.remove("hidden");
@@ -956,6 +1004,7 @@ async function enterAsApplicant(session) {
 async function enterFacility({ signedInHere = false } = {}) {
   const { data: { session } } = await db.client.auth.getSession();
   if (!session) {
+    forgetSnapshot();
     sessionStorage.removeItem("washwizFacilityLoggedIn");
     byId("app").classList.add("hidden");
     byId("auth").classList.remove("hidden");
@@ -963,6 +1012,8 @@ async function enterFacility({ signedInHere = false } = {}) {
     return false;
   }
   facility.user = session.user;
+  const snapshot = readSnapshot(session.user.id);
+  if (snapshot) showSnapshot(snapshot);
   const staffRes = await db.client.from("staff").select("*").eq("user_id", session.user.id).maybeSingle();
   facility.staff = staffRes.data;
   const shopsRes = await db.client.from("shops").select("*").order("sort_order");
