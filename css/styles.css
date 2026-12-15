@@ -1643,9 +1643,6 @@ input::placeholder {
   gap: 16px;
 }
 .booking-notes { grid-column: 1 / -1; }
-.booking-time-row { display: flex; gap: 8px; }
-.booking-time-row > * { flex: 1 1 0; min-width: 0; }
-.booking-time-custom[hidden] { display: none; }
 .booking-notes > span { color: var(--subtle); font-weight: 500; }
 .booking-notes textarea { width: 100%; margin-top: 8px; padding: 12px 14px; resize: vertical; }
 .customer-booking-summary {

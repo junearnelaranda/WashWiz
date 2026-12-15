@@ -38,11 +38,6 @@ function machineStatusLabel(status) {
   return status === "available" ? "Available" : status === "occupied" ? "Occupied" : "Maintenance";
 }
 
-const isDemoShop = shop => !shop.plan_id && shop.plan_ends_at && new Date(shop.plan_ends_at).getUTCFullYear() >= 2099;
-const displayMachines = shop => shop.machines.map(machine => isDemoShop(shop) && machine.status === "occupied"
-  ? { ...machine, status: "available", eta: "Ready now" }
-  : machine);
-
 function renderShopResults() {
   const query = customerById("shopSearch").value.trim().toLowerCase();
   const matches = laundryShops.filter(shop => `${shop.name} ${shop.address} ${shop.area}`.toLowerCase().includes(query));
@@ -51,8 +46,7 @@ function renderShopResults() {
   }
   customerById("shopResultsSummary").textContent = `${matches.length} ${matches.length === 1 ? "shop" : "shops"} found`;
   customerById("shopResults").innerHTML = matches.length ? matches.map(shop => {
-    const machines = displayMachines(shop);
-    const counts = machines.reduce((result, machine) => {
+    const counts = shop.machines.reduce((result, machine) => {
       result[machine.status] = (result[machine.status] || 0) + 1;
       return result;
     }, {});
@@ -64,7 +58,7 @@ function renderShopResults() {
         <div><h3>${esc(shop.name)}</h3><p>${esc(shop.address)}${shop.area ? `, ${esc(shop.area)}` : ""}</p></div>
         ${shop.distance ? `<span class="shop-distance">${esc(shop.distance)}</span>` : ""}
       </header>
-      <div class="shop-meta">${shop.hours ? `<span class="shop-open"><i class="machine-status-dot available"></i>${esc(shop.hours)}</span>` : ""}<span>${machines.length} machines</span><span>${prices.length ? `Services from PHP ${Math.min(...prices).toLocaleString("en-PH")}` : "No services listed yet"}</span></div>
+      <div class="shop-meta">${shop.hours ? `<span class="shop-open"><i class="machine-status-dot available"></i>${esc(shop.hours)}</span>` : ""}<span>${shop.machines.length} machines</span><span>${prices.length ? `Services from PHP ${Math.min(...prices).toLocaleString("en-PH")}` : "No services listed yet"}</span></div>
       <div class="shop-availability" aria-label="Machine availability">
         <span class="available"><b>${counts.available || 0}</b> Available</span>
         <span class="occupied"><b>${counts.occupied || 0}</b> Occupied</span>
@@ -76,7 +70,7 @@ function renderShopResults() {
       </div>
       ${expanded ? `<div class="shop-machine-list">
         <div class="machine-list-heading"><strong>Live machine status</strong><small>Updates automatically</small></div>
-        ${machines.length ? machines.map(machine => `<div class="customer-machine-row">
+        ${shop.machines.length ? shop.machines.map(machine => `<div class="customer-machine-row">
           <span class="machine-type-mark ${machine.type === "dryer" ? "dryer" : "washer"}" aria-hidden="true">${machine.type === "dryer" ? "D" : "W"}</span>
           <div><strong>${esc(machine.id)} · ${esc(machine.label)}</strong><small>${esc(sizeLabel(machine.size))}${machine.load ? ` / ${esc(machine.load)}` : ""} / PHP ${Number(machine.price).toLocaleString("en-PH")}</small></div>
           <div class="customer-machine-state ${esc(machine.status)}"><span><i class="machine-status-dot ${esc(machine.status)}"></i>${machineStatusLabel(machine.status)}</span><small>${esc(machine.eta)}</small></div>
@@ -120,22 +114,11 @@ function formatBookingDate(value) {
     .format(new Date(`${value}T00:00:00`));
 }
 
-// The drop-off time: one of the usual times, or one the customer types ("15:30" is sent as "3:30 PM", like the others).
+// The drop-off time the customer typed: "15:30" is sent as "3:30 PM", the way shops read times.
 function bookingTime() {
-  const choice = customerById("bookingTime").value;
-  if (choice !== "custom") return choice;
-  const [hours, minutes] = customerById("bookingTimeCustom").value.split(":").map(Number);
+  const [hours, minutes] = customerById("bookingTime").value.split(":").map(Number);
   if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return "";
   return `${hours % 12 || 12}:${String(minutes).padStart(2, "0")} ${hours < 12 ? "AM" : "PM"}`;
-}
-
-function showTypedTime() {
-  const typed = customerById("bookingTime").value === "custom";
-  const input = customerById("bookingTimeCustom");
-  input.hidden = !typed;
-  input.required = typed;
-  if (typed) input.focus();
-  updateBookingSummary();
 }
 
 function updateBookingSummary() {
@@ -190,8 +173,7 @@ customerById("changeBookingShop").addEventListener("click", () => {
 });
 
 customerById("bookingDate").addEventListener("change", updateBookingSummary);
-customerById("bookingTime").addEventListener("change", showTypedTime);
-customerById("bookingTimeCustom").addEventListener("input", updateBookingSummary);
+customerById("bookingTime").addEventListener("input", updateBookingSummary);
 
 customerById("customerBookingForm").addEventListener("submit", async event => {
   event.preventDefault();
@@ -234,7 +216,7 @@ customerById("customerBookingForm").addEventListener("submit", async event => {
   event.target.reset();
   configureBookingDate();
   renderServiceOptions();
-  showTypedTime(); // back to the usual times
+  updateBookingSummary();
   customerById("bookingConfirmation").scrollIntoView({ behavior: "smooth", block: "nearest" });
 });
 

@@ -1,4 +1,4 @@
-// Customers can pick a usual drop-off time or type their own.
+// Customers type their drop-off time in one time box.
 // Run: $env:NODE_PATH = ".preview-tools/node_modules"; node tests/ui/booking-time.check.cjs
 const assert = require("node:assert/strict");
 const { launch, fakeSupabase, pageUrl } = require("./fake-supabase.cjs");
@@ -23,34 +23,33 @@ const tomorrow = new Date(Date.now() + 8 * 3600e3 + 86400e3).toISOString().slice
     await page.fill("#bookingContact", "0917 555 0123");
     await page.fill("#bookingDate", tomorrow);
 
-    // The typed-time box only shows when the customer asks for it.
-    assert(!(await page.isVisible("#bookingTimeCustom")), "typed time hidden at first");
-    await page.selectOption("#bookingTime", "custom");
-    assert(await page.isVisible("#bookingTimeCustom"), "typed time shows after choosing to type one");
+    // One box: a time input, no dropdown.
+    assert.equal(await page.locator("#customerBookingForm select").count(), 0, "no time dropdown");
+    assert.equal(await page.getAttribute("#bookingTime", "type"), "time", "drop-off time is a time box");
 
-    // A typed time is required once chosen.
+    // The time is required.
     await page.click("#customerBookingForm [type=submit]");
-    assert.equal(sent.length, 0, "no booking without the typed time");
+    assert.equal(sent.length, 0, "no booking without a time");
 
-    await page.fill("#bookingTimeCustom", "15:30");
+    await page.fill("#bookingTime", "15:30");
     assert((await page.innerText("#bookingSummarySchedule")).includes("3:30 PM"), "summary shows the typed time");
     await page.click("#customerBookingForm [type=submit]");
     await page.waitForFunction(() => !document.getElementById("bookingConfirmation").classList.contains("hidden"));
     assert.equal(sent[0].p_time, "3:30 PM", "the shop gets the typed time, written like the others");
 
-    // After the booking the form is back to the usual times.
-    assert(!(await page.isVisible("#bookingTimeCustom")), "typed time hidden again after booking");
+    // After the booking the time box is empty again.
+    assert.equal(await page.inputValue("#bookingTime"), "", "time cleared after booking");
 
-    // A usual time still works.
+    // A morning time.
     await page.click('[data-book-shop="test-shop"]').catch(() => {});
     await page.evaluate(() => setCustomerSection("bookService"));
     await page.fill("#bookingName", "Ben Reyes");
     await page.fill("#bookingContact", "0917 555 0124");
     await page.fill("#bookingDate", tomorrow);
-    await page.selectOption("#bookingTime", "10:00 AM");
+    await page.fill("#bookingTime", "08:05");
     await page.click("#customerBookingForm [type=submit]");
     await page.waitForFunction(() => document.getElementById("bookingMessage").textContent.includes("Ben Reyes"));
-    assert.equal(sent[1].p_time, "10:00 AM", "a usual time is sent as before");
+    assert.equal(sent[1].p_time, "8:05 AM", "a morning time is sent as before");
 
     assert.deepEqual(errors, [], "no page errors");
     console.log("booking time: ok");
