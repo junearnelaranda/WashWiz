@@ -1,12 +1,13 @@
 "use strict";
 
 const requestedFacilityPage = document.body.dataset.page || "dashboard";
-// A real Supabase sign-in is kept in localStorage; app.js verifies it before showing any data.
-const hasSupabaseSession = (() => { try { return Object.keys(localStorage).some(key => key.startsWith("sb-") && key.endsWith("-auth-token")); } catch { return false; } })();
+// A real Supabase sign-in is kept in localStorage (the shop pages' own key; admins have a separate one); app.js verifies it before showing any data.
+const hasSupabaseSession = (() => { try { return Boolean(localStorage.getItem(window.WashWizDB.STORAGE_KEYS.shop)); } catch { return false; } })();
 const hasFacilitySession = sessionStorage.getItem("washwizFacilityLoggedIn") === "true" || hasSupabaseSession;
 const useLandingWasherLoader = new URLSearchParams(location.search).get("loader") === "washer";
 const initialFacilityLoader = useLandingWasherLoader ? "washer" : "none";
-const initialFacilityLoaderClass = useLandingWasherLoader ? "is-washer" : "is-done";
+// Someone is signed in: keep the loading screen up, and the sign-in card hidden, until app.js has checked who it is.
+const initialFacilityLoaderClass = useLandingWasherLoader || hasSupabaseSession ? "is-washer" : "is-done";
 
 function dashboardIcon(name) {
   return `<span class="dashboard-icon icon-${name}" aria-hidden="true"></span>`;
@@ -79,7 +80,7 @@ const facilityPageMarkup = `
       </div>
     </div>
 
-    <div id="auth" class="auth-screen">
+    <div id="auth" class="auth-screen${hasSupabaseSession ? " hidden" : ""}">
       <section class="auth-card clay">
         <div class="auth-brand"><img src="logo-transparent.png" alt="WashWiz logo"><div class="portal-brand"><strong>WashWiz</strong></div></div>
         <div class="tabs" role="tablist" aria-label="Authentication">
