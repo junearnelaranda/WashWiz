@@ -91,6 +91,12 @@ const facilityPageMarkup = `
           <label>Facility email<input id="facilityLoginEmail" type="email" autocomplete="username" required></label>
           <label>Password<input id="facilityLoginPassword" type="password" autocomplete="current-password" required></label>
           <button class="primary-btn" type="submit">Enter Facility Dashboard</button>
+          <button type="button" class="auth-link" id="forgotPassword">Forgot password?</button>
+        </form>
+
+        <form id="newPasswordForm" class="auth-form hidden">
+          <label>New password<input id="newPassword" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" required></label>
+          <button class="primary-btn" type="submit">Save new password</button>
         </form>
 
         <form id="registerForm" class="auth-form hidden">
@@ -100,6 +106,7 @@ const facilityPageMarkup = `
           <small class="auth-note">For laundry shop owners. After you register, apply on Billing. Your shop opens once WashWiz approves it and you choose a plan.</small>
         </form>
         <p id="authMessage" class="verification-message auth-message" role="status" aria-live="polite"></p>
+        <button type="button" class="auth-link hidden" id="resendConfirmation">Send a new confirmation link</button>
 
         <a class="secondary-btn portal-link" href="customer.html">Customer Page</a>
       </section>

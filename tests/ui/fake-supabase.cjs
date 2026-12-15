@@ -72,7 +72,7 @@ async function fakeSupabase(page, data, handlers = {}) {
     if (method === "OPTIONS") return route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" } });
 
     if (rel.startsWith("auth/")) {
-      if (rel !== "auth/user") calls.push({ method, path: rel, body, query: url.search });
+      if (rel !== "auth/user" || method !== "GET") calls.push({ method, path: rel, body, query: url.search });
       if (handlers[rel]) { const result = handlers[rel](body); return json(result.status, result.body); }
       if (rel === "auth/user") return user ? json(200, user) : json(401, { message: "not signed in" });
       if (rel.startsWith("auth/logout")) return json(204);

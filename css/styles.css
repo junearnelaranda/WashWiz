@@ -775,6 +775,10 @@ small {
   gap: 18px;
   margin-top: 24px;
 }
+/* Small text buttons on the sign-in card: Forgot password?, Send a new confirmation link. */
+.auth-link { justify-self: center; display: block; margin: 0 auto; min-height: 0; padding: 4px 8px; border: 0; background: none; box-shadow: none; color: var(--primary, #2563eb); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.auth-link:hover { text-decoration: underline; }
+.auth-link.hidden { display: none; }
 
 .customer-portal {
   min-height: 100vh;

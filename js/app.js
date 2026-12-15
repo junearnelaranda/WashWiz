@@ -635,6 +635,7 @@ document.addEventListener("click", event => {
     document.querySelectorAll("[data-auth-tab]").forEach(tab => tab.classList.toggle("active", tab === authTab));
     byId("loginForm").classList.toggle("hidden", authTab.dataset.authTab !== "login");
     byId("registerForm").classList.toggle("hidden", authTab.dataset.authTab !== "register");
+    byId("newPasswordForm").classList.add("hidden");
   }
 
   const filterButton = event.target.closest("#machineFilter button, #bookingMachineFilter button");
@@ -695,6 +696,63 @@ function authMessage(text, isError = false) {
   node.classList.toggle("error", isError);
 }
 
+// Email links come back here: a confirmation that failed, or a password reset (see db.startHash).
+const linkInfo = new URLSearchParams((db.startHash || "").replace(/^#/, ""));
+const recoveringPassword = linkInfo.get("type") === "recovery" && linkInfo.has("access_token");
+const confirmationReturn = () => new URL("billing.html", location.href).href;
+if (linkInfo.has("error")) {
+  authMessage(linkInfo.get("error_code") === "otp_expired"
+    ? "This email link has expired or was already used. Log in below. If your email isn't confirmed yet, you can get a new link there."
+    : linkInfo.get("error_description") || "That email link didn't work. Log in below.", true);
+}
+
+function loginProblem(error, email) {
+  byId("resendConfirmation").classList.toggle("hidden", error.code !== "email_not_confirmed");
+  if (error.code === "email_not_confirmed") return `Confirm your email first: open the newest link we sent to ${email}. No email? Send a new link below.`;
+  if (error.code === "invalid_credentials") return "Email or password is incorrect. If you forgot your password, tap Forgot password?";
+  return db.errorText(error);
+}
+
+function showNewPasswordForm() {
+  byId("app").classList.add("hidden");
+  byId("auth").classList.remove("hidden");
+  byId("loginForm").classList.add("hidden");
+  byId("registerForm").classList.add("hidden");
+  byId("newPasswordForm").classList.remove("hidden");
+  authMessage("Choose a new password for your account.");
+  finishLoading();
+}
+
+byId("forgotPassword").addEventListener("click", async () => {
+  const email = byId("facilityLoginEmail").value.trim();
+  if (!email) { authMessage("Type your email above, then tap Forgot password? again.", true); byId("facilityLoginEmail").focus(); return; }
+  authMessage("Sending...");
+  const { error } = await db.client.auth.resetPasswordForEmail(email, { redirectTo: new URL("dashboard.html", location.href).href });
+  authMessage(error ? db.errorText(error) : `If ${email} has a WashWiz account, we sent it a link to reset your password.`, Boolean(error));
+});
+
+byId("resendConfirmation").addEventListener("click", async () => {
+  const email = byId("facilityLoginEmail").value.trim();
+  authMessage("Sending...");
+  const { error } = await db.client.auth.resend({ type: "signup", email, options: { emailRedirectTo: confirmationReturn() } });
+  if (!error) byId("resendConfirmation").classList.add("hidden");
+  authMessage(error ? db.errorText(error) : `We sent a new confirmation link to ${email}. Open the newest email, then log in.`, Boolean(error));
+});
+
+byId("newPasswordForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = event.submitter;
+  button.disabled = true;
+  authMessage("Saving...");
+  const { error } = await db.client.auth.updateUser({ password: byId("newPassword").value });
+  button.disabled = false;
+  if (error) { authMessage(db.errorText(error), true); return; }
+  byId("newPasswordForm").classList.add("hidden");
+  byId("loginForm").classList.remove("hidden");
+  authMessage("");
+  enterFacility({ signedInHere: true });
+});
+
 byId("loginForm").addEventListener("submit", async event => {
   event.preventDefault();
   const button = event.submitter;
@@ -705,7 +763,8 @@ byId("loginForm").addEventListener("submit", async event => {
     password: byId("facilityLoginPassword").value
   });
   button.disabled = false;
-  if (error) { authMessage(db.errorText(error), true); return; }
+  if (error) { authMessage(loginProblem(error, byId("facilityLoginEmail").value.trim()), true); return; }
+  byId("resendConfirmation").classList.add("hidden");
   authMessage("");
   enterFacility({ signedInHere: true });
 });
@@ -717,10 +776,17 @@ byId("registerForm").addEventListener("submit", async event => {
   const { data, error } = await db.client.auth.signUp({
     email: byId("facilityEmail").value.trim(),
     password: byId("facilityPassword").value,
-    options: { emailRedirectTo: new URL("billing.html", location.href).href }
+    options: { emailRedirectTo: confirmationReturn() }
   });
   button.disabled = false;
   if (error) { authMessage(db.errorText(error), true); return; }
+  // Supabase answers a sign-up for an email that already has an account with a user that has no identities.
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    byId("facilityLoginEmail").value = byId("facilityEmail").value.trim();
+    document.querySelector('[data-auth-tab="login"]').click();
+    authMessage("This email already has an account. Log in instead, or tap Forgot password? if you don't remember it.", true);
+    return;
+  }
   if (!data.session) {
     authMessage("Check your email to confirm your account, then log in.");
     document.querySelector('[data-auth-tab="login"]').click();
@@ -967,7 +1033,8 @@ const shouldDelayForLandingLoader = new URLSearchParams(location.search).get("lo
 // Start once every script on the page has run, so page scripts (settings, bookings...) hear the first data load.
 const startFacility = () => window.setTimeout(() => {
   sessionStorage.removeItem(facilityRouteLoadingKey);
-  enterFacility();
+  if (recoveringPassword) showNewPasswordForm();
+  else enterFacility();
 }, shouldDelayForLandingLoader ? 780 : 0);
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startFacility);
 else startFacility();

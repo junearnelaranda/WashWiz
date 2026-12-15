@@ -10,6 +10,8 @@ window.WashWizDB = (() => {
   const PROJECT = "wvvmdyyklxzpiealkdco";
   const STORAGE_KEYS = { shop: `sb-${PROJECT}-auth-token`, admin: `sb-${PROJECT}-admin-auth-token` };
   const area = document.currentScript?.dataset.auth === "admin" ? "admin" : "shop";
+  // What an email link (confirm, reset password) brought back; read before Supabase clears it from the address bar.
+  const startHash = location.hash;
   const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: STORAGE_KEYS[area] } });
 
   const BUSY = ["Processing", "In Cycle", "Drying"];
@@ -86,5 +88,5 @@ window.WashWizDB = (() => {
     target.splice(0, target.length, ...items);
   }
 
-  return { client, STORAGE_KEYS, BUSY, DONE, STATUSES, SIZES, escape, errorText, toBooking, toThread, bookingTime, debounce, replaceAll, clock };
+  return { client, STORAGE_KEYS, startHash, BUSY, DONE, STATUSES, SIZES, escape, errorText, toBooking, toThread, bookingTime, debounce, replaceAll, clock };
 })();

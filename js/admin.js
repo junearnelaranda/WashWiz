@@ -332,7 +332,7 @@
           <small>${esc(D.staff.find(account => account.shop_id === item.id)?.email || "No owner account")}</small>
           <small>${last ? `${last.sender === "Admin" ? "You: " : ""}${esc(last.body)}` : "No messages yet"}</small></button>`;
       }).join("") || '<p class="empty">No shops yet.</p>'}</div>
-      <div class="admin-card">${shop ? `<strong>${esc(shop.name)}</strong> ${statusPill(shop.status)}<small style="display:block;color:var(--muted)">${esc(owner?.email || "No owner account yet")}</small>
+      <div class="admin-card admin-chat-panel">${shop ? `<div><strong>${esc(shop.name)}</strong> ${statusPill(shop.status)}<small style="display:block;color:var(--muted)">${esc(owner?.email || "No owner account yet")}</small></div>
         <div class="messages" id="adminMessages">${msgs.map(m => `<div class="msg ${m.sender === "Admin" ? "me" : ""}">${esc(m.body)}<small>${m.sender === "Admin" ? "WashWiz" : esc(shop.name)} / ${esc(new Date(m.created_at).toLocaleString("en-PH", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</small></div>`).join("") || '<p class="empty">Start the conversation with this shop.</p>'}</div>
         <form class="composer" id="adminReply"><input id="adminReplyInput" maxlength="2000" placeholder="Message ${esc(shop.name)}"><button class="btn primary" type="submit">Send</button></form>`
         : '<p class="empty">Pick a shop.</p>'}</div></div>`;

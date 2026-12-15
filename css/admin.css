@@ -126,6 +126,11 @@ table.admin-table { width: 100%; border-collapse: collapse; }
 .msg.me { align-self: flex-end; background: var(--primary); color: #fff; }
 .msg small { display: block; opacity: .7; font-size: 12px; }
 .composer { display: flex; gap: 8px; }
+/* The chat card stretches to the shop list's height: messages fill it, newest just above the message box at the bottom. */
+.admin-chat-panel { display: flex; flex-direction: column; }
+.admin-chat-panel .messages { flex: 1; }
+.admin-chat-panel .messages > :first-child { margin-top: auto; }
+.admin-chat-panel .composer { margin-top: auto; }
 .composer input { flex: 1; height: 44px; border: 1px solid #ffffff66; border-radius: var(--control-radius); background: var(--surface-muted); box-shadow: var(--pressed); padding: 0 12px; }
 .admin-toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(120px); background: var(--ink); color: #fff; padding: 12px 18px; border-radius: 12px; transition: transform .25s; z-index: 50; }
 .admin-toast.show { transform: translateX(-50%) translateY(0); }
