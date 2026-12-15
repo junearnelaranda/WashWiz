@@ -17,6 +17,9 @@ const { launch, fakeSupabase, pageUrl } = require("./fake-supabase.cjs");
     assert(await back.isVisible(), "Back to home shows on the sign-in card");
     assert.equal(await back.getAttribute("href"), "index.html");
     assert(/back to home/i.test(await back.innerText()), "it says where it goes");
+    assert.equal(await back.evaluate(node => Boolean(node.closest(".auth-card"))), false, "it sits outside the card");
+    const [link, card] = [await back.boundingBox(), await page.locator(".auth-card").boundingBox()];
+    assert(link.y + link.height <= card.y && link.x >= card.x + card.width / 2, "it sits above the card, toward the top right");
 
     for (const [tab, input] of [["login", "#facilityLoginPassword"], ["register", "#facilityPassword"]]) {
       await page.click(`[data-auth-tab="${tab}"]`);

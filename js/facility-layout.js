@@ -81,8 +81,8 @@ const facilityPageMarkup = `
 
     <!-- Signed in: the sign-in card stays hidden until app.js has checked who it is. -->
     <div id="auth" class="auth-screen${hasSupabaseSession ? " hidden" : ""}">
+      <a class="auth-back" href="index.html"><span aria-hidden="true">&larr;</span> Back to home</a>
       <section class="auth-card clay">
-        <a class="auth-back" href="index.html"><span aria-hidden="true">&larr;</span> Back to home</a>
         <div class="auth-brand"><img src="logo-transparent.png" alt="WashWiz logo"><div class="portal-brand"><strong>WashWiz</strong></div></div>
         <div class="tabs" role="tablist" aria-label="Authentication">
           <button class="tab active" data-auth-tab="login">Login</button>
