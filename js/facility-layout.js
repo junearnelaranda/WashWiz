@@ -6,8 +6,7 @@ const hasSupabaseSession = (() => { try { return Boolean(localStorage.getItem(wi
 const hasFacilitySession = sessionStorage.getItem("washwizFacilityLoggedIn") === "true" || hasSupabaseSession;
 const useLandingWasherLoader = new URLSearchParams(location.search).get("loader") === "washer";
 const initialFacilityLoader = useLandingWasherLoader ? "washer" : "none";
-// Someone is signed in: keep the loading screen up, and the sign-in card hidden, until app.js has checked who it is.
-const initialFacilityLoaderClass = useLandingWasherLoader || hasSupabaseSession ? "is-washer" : "is-done";
+const initialFacilityLoaderClass = useLandingWasherLoader ? "is-washer" : "is-done";
 
 function dashboardIcon(name) {
   return `<span class="dashboard-icon icon-${name}" aria-hidden="true"></span>`;
@@ -80,6 +79,7 @@ const facilityPageMarkup = `
       </div>
     </div>
 
+    <!-- Signed in: the sign-in card stays hidden until app.js has checked who it is. -->
     <div id="auth" class="auth-screen${hasSupabaseSession ? " hidden" : ""}">
       <section class="auth-card clay">
         <div class="auth-brand"><img src="logo-transparent.png" alt="WashWiz logo"><div class="portal-brand"><strong>WashWiz</strong></div></div>

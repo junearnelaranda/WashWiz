@@ -73,10 +73,6 @@ function showLoadingBefore(callback, options = {}) {
   }, delay);
 }
 
-function showWasherRouteBefore(callback, delay = 720) {
-  showLoadingBefore(callback, { delay, finish: false, mode: "is-washer" });
-}
-
 async function logOutFacility() {
   facility.user = null;
   sessionStorage.removeItem("washwizFacilityLoggedIn");
@@ -318,10 +314,8 @@ function handleFacilityPageNavigation(event) {
     return true;
   }
 
-  sessionStorage.setItem(facilityRouteLoadingKey, "true");
-  showWasherRouteBefore(() => {
-    location.href = target.href;
-  });
+  // Other dashboard pages open straight away, with no loading screen.
+  location.href = target.href;
   return true;
 }
 

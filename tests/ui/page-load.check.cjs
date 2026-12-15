@@ -1,5 +1,5 @@
-// Moving between dashboard pages never shows the sign-in card while a signed-in shop's data is still loading:
-// the loading screen stays until the page knows who is signed in. Signed-out visitors still get the sign-in card.
+// Moving between dashboard pages goes straight to the next page: no loading screen, and never the sign-in card
+// while a signed-in shop's data is still loading. Signed-out visitors still get the sign-in card.
 // Run: $env:NODE_PATH = ".preview-tools/node_modules"; node tests/ui/page-load.check.cjs
 const assert = require("node:assert/strict");
 const { launch, fakeSupabase, pageUrl } = require("./fake-supabase.cjs");
@@ -22,9 +22,19 @@ const shown = (page, id) => page.evaluate(id => {
     await page.goto(pageUrl("details.html"));
     await page.waitForTimeout(500);
     assert(!(await shown(page, "auth")), "sign-in card stays hidden while a signed-in shop is loading");
-    assert(!(await page.locator("#loadingScreen").evaluate(node => node.classList.contains("is-done"))), "loading screen shows meanwhile");
+    assert(await page.locator("#loadingScreen").evaluate(node => node.classList.contains("is-done")), "no loading screen while the page loads");
     await page.waitForSelector("#app:not(.hidden)", { timeout: 15000 });
     assert(!(await shown(page, "auth")), "sign-in card hidden once the page is ready");
+    await page.unroute("**/rest/v1/staff**");
+
+    // Clicking another page in the sidebar opens it straight away, with no loading screen first.
+    const leaving = page.waitForEvent("framenavigated", { predicate: frame => frame === page.mainFrame() && /bookings\.html/.test(frame.url()), timeout: 400 })
+      .then(() => true).catch(() => false);
+    await page.click('.sidebar a[href="bookings.html"]');
+    assert(await page.locator("#loadingScreen").evaluate(node => node.classList.contains("is-done")).catch(() => true), "no loading screen on the way");
+    assert(await leaving, "the next page opens right away");
+    await page.waitForSelector("#app:not(.hidden)", { timeout: 15000 });
+    assert(await page.locator("#loadingScreen").evaluate(node => node.classList.contains("is-done")), "no loading screen on the new page");
     await page.close();
 
     // Signed out: the sign-in card is there.
