@@ -5,7 +5,12 @@
 window.WashWizDB = (() => {
   const SUPABASE_URL = "https://wvvmdyyklxzpiealkdco.supabase.co";
   const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind2dm1keXlrbHh6cGllYWxrZGNvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUxNzA0NzQsImV4cCI6MjExMDc0NjQ3NH0.UTu8RvWCSmK7TynZPjDIAeiPmj_SRfFx8Mw6K6lZ5CM";
-  const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  // The super admin pages (loaded with data-auth="admin") keep their own login, apart from the laundry shop pages,
+  // so signing in as a shop account in one tab never opens, or closes, the admin console in another.
+  const PROJECT = "wvvmdyyklxzpiealkdco";
+  const STORAGE_KEYS = { shop: `sb-${PROJECT}-auth-token`, admin: `sb-${PROJECT}-admin-auth-token` };
+  const area = document.currentScript?.dataset.auth === "admin" ? "admin" : "shop";
+  const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: STORAGE_KEYS[area] } });
 
   const BUSY = ["Processing", "In Cycle", "Drying"];
   const DONE = ["Ready for Pickup", "Completed", "Cancelled"];
@@ -81,5 +86,5 @@ window.WashWizDB = (() => {
     target.splice(0, target.length, ...items);
   }
 
-  return { client, BUSY, DONE, STATUSES, SIZES, escape, errorText, toBooking, toThread, bookingTime, debounce, replaceAll, clock };
+  return { client, STORAGE_KEYS, BUSY, DONE, STATUSES, SIZES, escape, errorText, toBooking, toThread, bookingTime, debounce, replaceAll, clock };
 })();

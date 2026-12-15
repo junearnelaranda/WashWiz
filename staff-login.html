@@ -52,7 +52,7 @@
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="js/washwiz-db.js"></script>
+    <script src="js/washwiz-db.js" data-auth="admin"></script>
     <script>
       "use strict";
       const db = window.WashWizDB;
@@ -71,7 +71,7 @@
           location.replace("superadmin.html");
           return true;
         }
-        await db.client.auth.signOut();
+        await db.client.auth.signOut({ scope: "local" });
         message("This account is not a WashWiz admin. Laundry shops sign in on the Facility login.", true);
         return false;
       }

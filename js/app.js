@@ -707,7 +707,7 @@ byId("loginForm").addEventListener("submit", async event => {
   button.disabled = false;
   if (error) { authMessage(db.errorText(error), true); return; }
   authMessage("");
-  enterFacility();
+  enterFacility({ signedInHere: true });
 });
 byId("registerForm").addEventListener("submit", async event => {
   event.preventDefault();
@@ -852,14 +852,16 @@ function renderPlanBanner() {
 
 function signOutWith(problem) {
   facility.user = null;
-  return db.client.auth.signOut().then(() => {
-    sessionStorage.removeItem("washwizFacilityLoggedIn");
-    byId("app").classList.add("hidden");
-    byId("auth").classList.remove("hidden");
-    authMessage(problem, true);
-    finishLoading();
-    return false;
-  });
+  return db.client.auth.signOut().then(() => showSignIn(problem));
+}
+
+function showSignIn(problem) {
+  sessionStorage.removeItem("washwizFacilityLoggedIn");
+  byId("app").classList.add("hidden");
+  byId("auth").classList.remove("hidden");
+  authMessage(problem, true);
+  finishLoading();
+  return false;
 }
 
 // A new account with no shop yet: it can only use Billing, where it applies and follows its application.
@@ -891,7 +893,7 @@ async function enterAsApplicant(session) {
 }
 
 // Sign-in is real now: check the Supabase session, the staff row and the shop before showing the dashboard.
-async function enterFacility() {
+async function enterFacility({ signedInHere = false } = {}) {
   const { data: { session } } = await db.client.auth.getSession();
   if (!session) {
     sessionStorage.removeItem("washwizFacilityLoggedIn");
@@ -908,10 +910,18 @@ async function enterFacility() {
   const shopId = facility.staff?.shop_id;
   const role = facility.staff?.role;
   const isApplicant = role === "staff" && facility.staff?.status === "pending" && !shopId;
-  // A signed-in super admin (e.g. after clicking a home page Prices button) goes to their console; signing out here would end their session everywhere.
+  // Super admins have their own login (see washwiz-db.js). One who signs in on this form is moved there and sent to
+  // their console; the login is moved, not ended, so it is never signed out. Any other page that finds an admin login
+  // here (another tab used this form) shows the sign-in form, so a shop tab never turns into the admin console.
   if (role === "admin" && facility.staff?.status !== "disabled") {
-    location.replace("superadmin.html");
-    return false;
+    facility.user = null;
+    if (signedInHere) {
+      localStorage.setItem(db.STORAGE_KEYS.admin, localStorage.getItem(db.STORAGE_KEYS.shop));
+      localStorage.removeItem(db.STORAGE_KEYS.shop);
+      location.replace("superadmin.html");
+      return false;
+    }
+    return showSignIn("Admin accounts sign in on the WashWiz staff login.");
   }
   const problem = !facility.staff ? "This account is not a WashWiz facility."
     : role === "admin" ? "Admin accounts sign in on the WashWiz staff login, not here."

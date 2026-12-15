@@ -188,7 +188,7 @@
             <label class="billing-wide">What do you most want WashWiz to help with?<textarea id="applyHelp" maxlength="1000" rows="3">${value(answers.help)}</textarea></label>
           </div>
         </div>
-        <label class="billing-terms"><input id="applyTerms" type="checkbox">I agree to the WashWiz terms.</label>
+        <label class="billing-terms"><input id="applyTerms" type="checkbox"><span>I agree to the <a href="terms.html" target="_blank" rel="noopener">WashWiz terms</a>.</span></label>
         <p id="applyMessage" class="settings-feedback error" role="status" aria-live="polite"></p>
         <div class="settings-actions billing-form-actions">
           <button type="button" class="secondary-btn" data-billing-back>Cancel</button>

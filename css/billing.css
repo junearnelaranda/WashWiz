@@ -61,6 +61,7 @@
 .billing-checks label { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 999px; box-shadow: var(--raised-small); font-size: 13px; font-weight: 600; cursor: pointer; }
 .billing-checks input, .billing-terms input { width: auto; min-height: 0; margin: 0; box-shadow: none; }
 .billing-terms { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.billing-terms a { color: var(--primary); font-weight: 600; }
 .billing-form-actions { justify-content: flex-end; margin-top: 12px; }
 
 .billing-current { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }

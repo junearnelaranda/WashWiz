@@ -15,11 +15,11 @@ const sessionFor = user => ({ access_token: `token-${user.id}`, refresh_token: `
 // Signing in "in another tab" is the same event for this page: the shared login now belongs to someone else.
 const signInAs = user => ({ "auth/token": () => ({ status: 200, body: sessionFor(user) }) });
 
-async function open(context, user, file, handlers = {}) {
+async function open(context, user, file, handlers = {}, adminUser = user) {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
-  const fake = await fakeSupabase(page, { user, staff, shops: [shop], machines: [], bookings: [], plans: [], payments: [], applications: [] }, handlers);
+  const fake = await fakeSupabase(page, { user, adminUser, staff, shops: [shop], machines: [], bookings: [], plans: [], payments: [], applications: [] }, handlers);
   await page.goto(pageUrl(file));
   return { page, errors, calls: fake.calls };
 }
@@ -75,6 +75,20 @@ const adminReady = page => page.waitForFunction(() => !document.getElementById("
     assert.equal(navigations, 0, "a token refresh for the same account does not reload the page");
     assert.deepEqual(errors, [], "no page errors");
     await page.close();
+
+    // ---------- The admin console has its own login: a shop account in another tab never touches it ----------
+    {
+      const { page: adminPage } = await open(context, owner, "superadmin.html", {}, admin);
+      await adminReady(adminPage);
+      assert.equal(await adminPage.locator("#adminEmail").innerText(), admin.email, "admin console shows the admin, not the shop account");
+      const { page: shopPage } = await open(context, owner, "dashboard.html", {}, admin);
+      await ready(shopPage);
+      assert(/dashboard\.html/.test(shopPage.url()), `shop account stays on its dashboard (on ${shopPage.url()})`);
+      const moved = adminPage.waitForEvent("framenavigated", { timeout: 2500 }).then(() => true).catch(() => false);
+      await shopPage.evaluate(() => { window.WashWizDB.client.auth.signOut(); });
+      assert(!(await moved), "signing out of the shop tab leaves the admin console open");
+      await shopPage.close(); await adminPage.close();
+    }
 
     console.log("session switch: ok");
   } finally {

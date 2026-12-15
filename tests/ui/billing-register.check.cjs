@@ -65,17 +65,40 @@ const authShown = page => page.waitForSelector("#auth:not(.hidden)", { timeout: 
     assert.deepEqual(errors, [], "no page errors (owner)");
     await page.close();
 
-    // ---------- 5 · Signed-in super admin is sent to their console, not signed out ----------
+    // ---------- 5 · Super admins: their own login, apart from the shop pages ----------
     {
-      const adminPage = await context.newPage();
-      const { calls } = await fakeSupabase(adminPage, {
-        user: { id: "u-admin", email: "superadmin@washwiz.test", aud: "authenticated", role: "authenticated" },
+      const adminUser = { id: "u-admin", email: "superadmin@washwiz.test", aud: "authenticated", role: "authenticated" };
+      const adminData = () => ({
+        user: adminUser, adminUser: null,
         staff: [{ user_id: "u-admin", email: "superadmin@washwiz.test", role: "admin", status: "active", shop_id: null, created_at: "2026-12-08T00:00:00Z" }],
         plans: plans()
       });
+      // An admin login found in the shop pages' login (another tab used the facility form) is not followed:
+      // this page shows the sign-in form instead of turning into the admin console.
+      let adminPage = await context.newPage();
+      let { calls } = await fakeSupabase(adminPage, adminData());
       await adminPage.goto(pageUrl("billing.html") + "#register");
-      await adminPage.waitForURL(/superadmin\.html/, { timeout: 15000 });
+      await authShown(adminPage);
+      assert(/billing\.html/.test(adminPage.url()), `shop page stays put for an admin login (on ${adminPage.url()})`);
+      assert(/staff login/i.test(await adminPage.locator("#authMessage").innerText()), "says admins use the staff login");
       assert.equal(calls.filter(call => call.path.startsWith("auth/logout")).length, 0, "admin is not signed out");
+      await adminPage.close();
+
+      // An admin who signs in on the facility form itself is moved to the admin login and opens the console.
+      adminPage = await context.newPage();
+      const data = adminData();
+      ({ calls } = await fakeSupabase(adminPage, { ...data, user: null }, {
+        "auth/token": () => ({ status: 200, body: { access_token: "t-admin", refresh_token: "r-admin", token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: adminUser } })
+      }));
+      await adminPage.goto(pageUrl("billing.html"));
+      await authShown(adminPage);
+      await adminPage.fill("#facilityLoginEmail", adminUser.email);
+      await adminPage.fill("#facilityLoginPassword", "secret123");
+      await adminPage.click('#loginForm button[type="submit"]');
+      await adminPage.waitForURL(/superadmin\.html/, { timeout: 15000 });
+      const keys = await adminPage.evaluate(() => Object.keys(localStorage).filter(key => key.endsWith("auth-token")));
+      assert.deepEqual(keys, ["sb-wvvmdyyklxzpiealkdco-admin-auth-token"], `login moved to the admin side only (${keys})`);
+      assert.equal(calls.filter(call => call.path.startsWith("auth/logout")).length, 0, "the moved login is not ended");
       await adminPage.close();
     }
 

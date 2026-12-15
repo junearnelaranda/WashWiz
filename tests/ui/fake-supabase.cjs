@@ -49,8 +49,11 @@ async function fakeSupabase(page, data, handlers = {}) {
     access_token: "fake-token", refresh_token: "fake-refresh", token_type: "bearer", expires_in: 3600,
     expires_at: Math.floor(Date.now() / 1000) + 3600, user
   };
-  await page.addInitScript(([key, value]) => { if (value) localStorage.setItem(key, value); },
-    [`sb-${PROJECT}-auth-token`, user ? JSON.stringify(session) : null]);
+  // Shop pages and admin pages keep separate logins; data.adminUser (default: data.user) is the admin pages' login.
+  const adminUser = "adminUser" in data ? data.adminUser : user;
+  const adminSession = adminUser ? { ...session, access_token: "fake-admin-token", refresh_token: "fake-admin-refresh", user: adminUser } : null;
+  await page.addInitScript(logins => { for (const [key, value] of logins) if (value) localStorage.setItem(key, value); },
+    [[`sb-${PROJECT}-auth-token`, user ? JSON.stringify(session) : null], [`sb-${PROJECT}-admin-auth-token`, adminSession ? JSON.stringify(adminSession) : null]]);
 
   if (page.routeWebSocket) await page.routeWebSocket(/realtime/, ws => { ws.onMessage(() => {}); });
 

@@ -106,6 +106,17 @@ async function open(context, data, handlers, file = "billing.html") {
     await page.fill("#applyDryers", "4");
     await page.check('#applyForm input[name="services"][value="Self-service"]');
     await page.selectOption("#applyHeard", "Facebook");
+    // The terms are a real page, opened beside the form so nothing typed is lost.
+    const termsLink = page.locator(".billing-terms a");
+    assert.equal(await termsLink.getAttribute("href"), "terms.html", "terms link goes to terms.html");
+    assert.equal(await termsLink.getAttribute("target"), "_blank", "terms open in a new tab");
+    const termsPage = await context.newPage();
+    await termsPage.goto(pageUrl("terms.html"));
+    const termsText = await termsPage.locator("main").innerText();
+    for (const part of ["Approval", "Plans and payment", "PHP 499", "PHP 4,990", "Your data", "Data Privacy Act"]) {
+      assert(termsText.includes(part), `terms cover "${part}"`);
+    }
+    await termsPage.close();
     await page.check("#applyTerms");
     await submit();
     await page.locator("#billingWaiting").waitFor();
