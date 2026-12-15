@@ -69,6 +69,38 @@
     renderPagination(totalPages);
   };
 
+  // ---------- Order QR on the receipt ----------
+  // The QR holds the customer's order link (customer.html#verify-ORDER-ID): a phone camera opens it, and the
+  // customer page's Scan QR Code reads it from a photo. Drawn with qrcode-generator, loaded the first time it is needed.
+  const QR_LIBRARY = "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js";
+  let qrLibrary = null;
+  let receiptQrReady = Promise.resolve();
+  const orderLink = id => new URL(`customer.html#verify-${encodeURIComponent(id)}`, location.href).href;
+  function loadQrLibrary() {
+    qrLibrary ||= new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = QR_LIBRARY;
+      script.onload = () => resolve(window.qrcode);
+      script.onerror = () => { qrLibrary = null; reject(new Error("QR could not load")); };
+      document.head.append(script);
+    });
+    return qrLibrary;
+  }
+  async function drawReceiptQr(id) {
+    const box = document.getElementById("receiptQr");
+    if (!box) return;
+    try {
+      const qrcode = await loadQrLibrary();
+      const qr = qrcode(0, "M");
+      qr.addData(orderLink(id));
+      qr.make();
+      if (document.getElementById("receiptQr") !== box) return; // the receipt was closed or changed meanwhile
+      box.innerHTML = `<img src="${qr.createDataURL(6, 12)}" alt="QR code for order ${text(id)}">`;
+    } catch {
+      box.innerHTML = "<small>QR could not load. Check your connection, then open the receipt again.</small>";
+    }
+  }
+
   function openDialog(title, content, receipt = false) {
     dialog.innerHTML = `<div class="dashboard-dialog-head"><h3 id="bookingDialogTitle">${title}</h3><button class="icon-btn" type="button" data-close-booking-dialog aria-label="Close dialog" title="Close">${dashboardIcon("x")}</button></div>${content}`;
     document.body.classList.toggle("booking-receipt-print", receipt);
@@ -91,6 +123,8 @@
         ${booking.notes ? `<div><dt>Customer notes</dt><dd>${text(booking.notes)}</dd></div>` : ""}
         <div class="receipt-total"><dt>Total</dt><dd>${text(money(booking.total))}</dd></div>
       </dl>
+      ${receipt && booking.id ? `<div class="receipt-qr"><div id="receiptQr" class="receipt-qr-code" aria-live="polite"><small>Loading QR...</small></div>
+        <p><strong>Scan to check your order</strong><span>Open your phone camera, or tap Scan QR Code on the WashWiz customer page.</span><span>Order ID <b>${text(booking.id)}</b></span></p></div>` : ""}
       ${receipt ? "" : `<form class="booking-update-form" data-booking-update>
         <label>Status<select name="status">${(window.WashWizDB.STATUSES.includes(booking.status) ? window.WashWizDB.STATUSES : [booking.status, ...window.WashWizDB.STATUSES]).map(status => `<option ${status === booking.status ? "selected" : ""}>${text(status)}</option>`).join("")}</select></label>
         <label>Machine<select name="machine"><option value="Unassigned">Unassigned</option>${machines.map(item => `<option value="${text(item.id)}" ${item.id === booking.machine ? "selected" : ""}>${text(item.id)} / ${text(item.label)}${item.status !== "available" && item.id !== booking.machine ? ` (${text(item.status)})` : ""}</option>`).join("")}</select></label>
@@ -99,12 +133,14 @@
         <small class="booking-update-note">The customer sees status changes on their order page right away.</small>
       </form>`}
       <div class="booking-dialog-actions">${receipt ? `<button class="booking-action" type="button" data-download-booking>${dashboardIcon("download")}Download</button><button class="booking-action" type="button" data-print-booking>${dashboardIcon("printer")}Print</button>` : `<button class="booking-action" type="button" data-booking-receipt="${index}">${dashboardIcon("receipt-text")}Receipt</button>`}</div>`, receipt);
+    receiptQrReady = receipt && booking.id ? drawReceiptQr(booking.id) : Promise.resolve();
   }
 
   function downloadReceipt() {
     if (!selectedBooking) return;
     const booking = selectedBooking;
-    const receipt = ["WashWiz - Booking Receipt", booking.facility || facility.shop?.name || "", "", `Customer: ${booking.customer}`, `Contact: ${booking.contact}`, `Machine: ${booking.machine} (${booking.type})`, `Status: ${booking.status}`, `Time: ${booking.time}`, "", `Total: ${money(booking.total)}`].join("\r\n");
+    const receipt = ["WashWiz - Booking Receipt", booking.facility || facility.shop?.name || "", "", `Customer: ${booking.customer}`, `Contact: ${booking.contact}`, `Machine: ${booking.machine} (${booking.type})`, `Status: ${booking.status}`, `Time: ${booking.time}`, "", `Total: ${money(booking.total)}`,
+      ...(booking.id ? ["", `Order ID: ${booking.id}`, `Check your order: ${orderLink(booking.id)}`] : [])].join("\r\n");
     const url = URL.createObjectURL(new Blob([receipt], { type: "text/plain;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -140,7 +176,7 @@
     if (receipt) openBooking(Number(receipt.dataset.bookingReceipt), true);
     if (event.target.closest("[data-close-booking-dialog]")) dialog.close();
     if (event.target.closest("[data-download-booking]")) downloadReceipt();
-    if (event.target.closest("[data-print-booking]")) window.print();
+    if (event.target.closest("[data-print-booking]")) receiptQrReady.then(() => window.print()); // print once the QR is drawn
 
     const action = event.target.closest("[data-dashboard-dialog]")?.dataset.dashboardDialog;
     if (action === "search") { setRoute("bookings"); byId("bookingSearch").focus(); }

@@ -129,6 +129,13 @@ body[data-page="bookings"] {
 .booking-dialog-summary { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 24px; border-bottom: 1px solid #cbd7e6; }
 .booking-dialog-summary .booking-customer { min-width: 0; }
 .booking-record { display: grid; gap: 18px; margin: 24px 0; }
+.receipt-qr { display: flex; align-items: center; gap: 18px; margin: 0 0 22px; padding: 16px; border-radius: 18px; background: var(--surface-muted); box-shadow: var(--pressed); }
+.receipt-qr-code { display: grid; place-items: center; flex: none; width: 132px; height: 132px; padding: 6px; border-radius: 14px; background: #fff; }
+.receipt-qr-code img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.receipt-qr-code small { color: var(--muted); font-size: 11px; text-align: center; }
+.receipt-qr p { display: grid; gap: 4px; margin: 0; font-size: 12px; color: var(--muted); }
+.receipt-qr p strong { color: var(--text); font-size: 14px; }
+.receipt-qr p b { color: var(--text); }
 .booking-record div { display: flex; justify-content: space-between; gap: 20px; font-size: 12px; line-height: 1.6; }
 .booking-record dt { color: #64748b; flex-shrink: 0; }
 .booking-record dd { margin: 0; color: #1e293b; text-align: right; overflow-wrap: anywhere; }
