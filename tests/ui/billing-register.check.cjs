@@ -79,6 +79,24 @@ const authShown = page => page.waitForSelector("#auth:not(.hidden)", { timeout: 
       await adminPage.close();
     }
 
+    // ---------- 6 · Registering sends the confirmation link back to this site's Billing page ----------
+    {
+      const regPage = await context.newPage();
+      const newUser = { id: "u-new", email: "new@washwiz.test", aud: "authenticated", role: "authenticated", identities: [{ id: "i-1" }] };
+      const { calls } = await fakeSupabase(regPage, { plans: plans() }, { "auth/signup": () => ({ status: 200, body: newUser }) });
+      await regPage.goto(pageUrl("billing.html") + "#register");
+      await authShown(regPage);
+      await regPage.fill("#facilityEmail", "new@washwiz.test");
+      await regPage.fill("#facilityPassword", "secret123");
+      await regPage.click('#registerForm button[type="submit"]');
+      await regPage.waitForFunction(() => /confirm/i.test(document.getElementById("authMessage")?.textContent || ""), null, { timeout: 10000 });
+      const signup = calls.find(call => call.path === "auth/signup");
+      assert(signup, "signup request sent");
+      const redirect = new URLSearchParams(signup.query).get("redirect_to") || "";
+      assert(/\/billing\.html$/.test(redirect), `confirmation link returns to this site's billing.html (redirect_to = "${redirect}")`);
+      await regPage.close();
+    }
+
     console.log("billing register: ok");
   } finally {
     await browser.close();

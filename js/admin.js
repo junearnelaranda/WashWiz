@@ -80,6 +80,9 @@
   function overview() {
     setTitle("Overview", "Every laundry shop on WashWiz");
     const counted = D.bookings.filter(booking => booking.status !== "Cancelled");
+    // Revenue is money a shop has collected: walk-ins pay at the desk, other bookings once marked Paid or Completed.
+    const collected = rows => rows.filter(booking => booking.source === "walk-in" || ["Paid", "Completed"].includes(booking.status));
+    const sum = rows => collected(rows).reduce((total, booking) => total + Number(booking.total), 0);
     const today = counted.filter(booking => booking.booking_date === todayISO());
     const owners = D.staff.filter(account => account.role === "owner");
     const card = (label, value, note) => `<article class="admin-card"><div class="label">${label}</div><div class="value">${esc(value)}</div><div class="note">${esc(note)}</div></article>`;
@@ -88,13 +91,13 @@
       const machines = D.machines.filter(machine => machine.shop_id === shop.id);
       return `<tr><td><strong>${esc(shop.name)}</strong><small>${esc(shop.address || "")}</small></td><td>${statusPill(shop.status)}</td>
         <td>${machines.filter(m => m.status === "available").length} / ${machines.length} free</td>
-        <td>${rows.filter(b => b.booking_date === todayISO()).length}</td><td>${rows.length}</td><td>${peso(rows.reduce((sum, b) => sum + Number(b.total), 0))}</td></tr>`;
+        <td>${rows.filter(b => b.booking_date === todayISO()).length}</td><td>${rows.length}</td><td>${peso(sum(rows))}</td></tr>`;
     }).join("");
     $("adminView").innerHTML = `<div class="admin-stats">
         ${card("Shops", D.shops.length, `${D.shops.filter(s => s.status === "Active").length} open to customers`)}
         ${card("Shop owners", owners.length, `${owners.filter(a => a.status === "active").length} active`)}
-        ${card("Bookings today", today.length, `${peso(today.reduce((sum, b) => sum + Number(b.total), 0))} today`)}
-        ${card("Total revenue", peso(counted.reduce((sum, b) => sum + Number(b.total), 0)), `${counted.length} bookings, all shops`)}
+        ${card("Bookings today", today.length, `${peso(sum(today))} collected today`)}
+        ${card("Total revenue", peso(sum(counted)), "Paid bookings and walk-ins, all shops")}
       </div>
       <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Shop</th><th>Status</th><th>Machines</th><th>Today</th><th>Bookings</th><th>Revenue</th></tr></thead>
       <tbody>${perShop || '<tr><td colspan="6" class="empty">No shops yet. A shop is created when you approve an application.</td></tr>'}</tbody></table></div>`;
@@ -439,6 +442,10 @@
     const { data: staff } = await db.client.from("staff").select("role,status").eq("user_id", session.user.id).maybeSingle();
     if (!staff || staff.role !== "admin" || staff.status !== "active") { await db.client.auth.signOut(); location.replace("staff-login.html"); return; }
     me = session.user;
+    // A browser holds one login, shared by every tab: if another account signs in or anyone signs out, close the console.
+    db.client.auth.onAuthStateChange((event, next) => {
+      if (event === "SIGNED_OUT" || (next && next.user.id !== me.id)) location.replace("staff-login.html");
+    });
     $("adminEmail").textContent = me.email;
     $("adminApp").classList.remove("hidden");
     await load();

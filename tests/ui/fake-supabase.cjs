@@ -34,8 +34,8 @@ function applyFilters(rows, params) {
 /**
  * Fakes the Supabase API for one page.
  * data: { user, staff: [], shops: [], machines: [], bookings: [], threads: [], messages: [], shopMessages: [], plans: [], applications: [] }
- * handlers: { "rpc/name": (body) => ({ status, body }), "functions/name": (body) => ({ status, body }) }
- * Returns { calls }: every write, RPC and function call as { method, path, body }.
+ * handlers: { "rpc/name": (body) => ({ status, body }), "functions/name": (body) => ({ status, body }), "auth/token": (body) => ({ status, body }) }
+ * Returns { calls }: every write, RPC, function and auth call as { method, path, body } (auth calls also carry the query).
  */
 async function fakeSupabase(page, data, handlers = {}) {
   const calls = [];
@@ -69,8 +69,10 @@ async function fakeSupabase(page, data, handlers = {}) {
     if (method === "OPTIONS") return route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" } });
 
     if (rel.startsWith("auth/")) {
+      if (rel !== "auth/user") calls.push({ method, path: rel, body, query: url.search });
+      if (handlers[rel]) { const result = handlers[rel](body); return json(result.status, result.body); }
       if (rel === "auth/user") return user ? json(200, user) : json(401, { message: "not signed in" });
-      if (rel.startsWith("auth/logout")) { calls.push({ method, path: rel, body }); return json(204); }
+      if (rel.startsWith("auth/logout")) return json(204);
       return json(200, session);
     }
 

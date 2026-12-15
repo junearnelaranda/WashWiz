@@ -78,6 +78,7 @@ function showWasherRouteBefore(callback, delay = 720) {
 }
 
 async function logOutFacility() {
+  facility.user = null;
   sessionStorage.removeItem("washwizFacilityLoggedIn");
   stopLiveUpdates();
   await db.client.auth.signOut();
@@ -715,7 +716,8 @@ byId("registerForm").addEventListener("submit", async event => {
   authMessage("Creating your account...");
   const { data, error } = await db.client.auth.signUp({
     email: byId("facilityEmail").value.trim(),
-    password: byId("facilityPassword").value
+    password: byId("facilityPassword").value,
+    options: { emailRedirectTo: new URL("billing.html", location.href).href }
   });
   button.disabled = false;
   if (error) { authMessage(db.errorText(error), true); return; }
@@ -849,6 +851,7 @@ function renderPlanBanner() {
 }
 
 function signOutWith(problem) {
+  facility.user = null;
   return db.client.auth.signOut().then(() => {
     sessionStorage.removeItem("washwizFacilityLoggedIn");
     byId("app").classList.add("hidden");
@@ -958,3 +961,10 @@ const startFacility = () => window.setTimeout(() => {
 }, shouldDelayForLandingLoader ? 780 : 0);
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startFacility);
 else startFacility();
+
+// A browser holds one WashWiz login, shared by every tab. When it changes somewhere else (another account signs in,
+// or someone signs out), start over so this page shows the account that is signed in now, never the old one.
+db.client.auth.onAuthStateChange((event, session) => {
+  if (!facility.user) return; // nobody shown yet, or we are signing out ourselves: the page handles that
+  if (event === "SIGNED_OUT" || (session && session.user.id !== facility.user.id)) location.reload();
+});
