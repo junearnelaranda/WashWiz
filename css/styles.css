@@ -846,18 +846,20 @@ small {
   border-color: var(--primary);
   background: var(--primary-soft);
 }
+/* A light, outlined QR mark on a raised tile, in the WashWiz blue. */
 .qr-grid {
-  width: 58px;
-  height: 58px;
-  border-radius: var(--radius-sm);
-  background:
-    linear-gradient(90deg, #111827 10px, transparent 10px 16px, #111827 16px 24px, transparent 24px),
-    linear-gradient(#111827 10px, transparent 10px 16px, #111827 16px 24px, transparent 24px),
-    var(--surface);
-  background-size: 28px 28px;
-  border: 8px solid var(--surface);
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  color: var(--primary);
+  background: var(--surface);
   box-shadow: var(--shadow-sm);
+  transition: transform .2s ease, box-shadow .2s ease;
 }
+.qr-grid svg { width: 34px; height: 34px; }
+.qr-scan-box:hover .qr-grid { transform: translateY(-2px); box-shadow: var(--shadow-md); }
 .or-divider {
   display: flex;
   align-items: center;

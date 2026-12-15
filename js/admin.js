@@ -31,6 +31,9 @@
   }
   const fail = error => { toast(db.errorText(error), true); return false; };
   const shopName = id => D.shops.find(shop => shop.id === id)?.name || id || "No shop";
+  const isDemoShop = shop => !shop.plan_id && shop.plan_ends_at && new Date(shop.plan_ends_at).getUTCFullYear() >= 2099;
+  const displayMachineStatus = (shop, machine) => isDemoShop(shop) && machine.status === "occupied" ? "available" : machine.status;
+  const displayMachineEta = (shop, machine) => isDemoShop(shop) && machine.status === "occupied" ? "Ready now" : machine.eta;
   const statusPill = status => {
     const kind = ["Active", "active", "available", "Completed", "Paid", "Ready for Pickup", "resolved"].includes(status) ? "ok"
       : ["Paused", "pending", "occupied", "Requested", "In Cycle", "Drying", "Processing"].includes(status) ? "warn"
@@ -90,7 +93,7 @@
       const rows = counted.filter(booking => booking.shop_id === shop.id);
       const machines = D.machines.filter(machine => machine.shop_id === shop.id);
       return `<tr><td><strong>${esc(shop.name)}</strong><small>${esc(shop.address || "")}</small></td><td>${statusPill(shop.status)}</td>
-        <td>${machines.filter(m => m.status === "available").length} / ${machines.length} free</td>
+        <td>${machines.filter(m => displayMachineStatus(shop, m) === "available").length} / ${machines.length} free</td>
         <td>${rows.filter(b => b.booking_date === todayISO()).length}</td><td>${rows.length}</td><td>${peso(sum(rows))}</td></tr>`;
     }).join("");
     $("adminView").innerHTML = `<div class="admin-stats">
@@ -266,7 +269,7 @@
         <td><button class="btn sm" type="button" data-open-shop="${esc(shop.id)}">${machines.length} machines ${open ? "&#9650;" : "&#9660;"}</button></td>
         <td><button class="btn sm ${shop.status === "Active" ? "danger" : "primary"}" type="button" data-shop-status="${shop.status === "Active" ? "Paused" : "Active"}" data-shop="${esc(shop.id)}">${shop.status === "Active" ? "Pause" : "Open"}</button></td></tr>
         ${open ? `<tr><td colspan="8"><table class="admin-table"><thead><tr><th>Machine</th><th>Size</th><th>Price</th><th>Status</th><th>Shown to customers</th></tr></thead><tbody>
-          ${machines.map(m => `<tr><td><strong>${esc(m.id)}</strong><small>${esc(m.label)} / ${esc(m.type)}</small></td><td>${esc((db.SIZES.find(([v]) => v === m.size) || [0, m.size])[1])}</td><td>${peso(m.price)}</td><td>${statusPill(m.status)}</td><td>${esc(m.eta)}</td></tr>`).join("") || '<tr><td colspan="5" class="empty">This shop has not added machines yet.</td></tr>'}
+          ${machines.map(m => `<tr><td><strong>${esc(m.id)}</strong><small>${esc(m.label)} / ${esc(m.type)}</small></td><td>${esc((db.SIZES.find(([v]) => v === m.size) || [0, m.size])[1])}</td><td>${peso(m.price)}</td><td>${statusPill(displayMachineStatus(shop, m))}</td><td>${esc(displayMachineEta(shop, m))}</td></tr>`).join("") || '<tr><td colspan="5" class="empty">This shop has not added machines yet.</td></tr>'}
         </tbody></table></td></tr>` : ""}`;
     }).join("");
     $("adminView").innerHTML = `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Shop</th><th>Owner</th><th>Status</th><th>Plan</th><th>Ends</th><th>Services &amp; prices</th><th>Machines</th><th></th></tr></thead>
