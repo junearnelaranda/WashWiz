@@ -120,10 +120,28 @@ function formatBookingDate(value) {
     .format(new Date(`${value}T00:00:00`));
 }
 
+// The drop-off time: one of the usual times, or one the customer types ("15:30" is sent as "3:30 PM", like the others).
+function bookingTime() {
+  const choice = customerById("bookingTime").value;
+  if (choice !== "custom") return choice;
+  const [hours, minutes] = customerById("bookingTimeCustom").value.split(":").map(Number);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return "";
+  return `${hours % 12 || 12}:${String(minutes).padStart(2, "0")} ${hours < 12 ? "AM" : "PM"}`;
+}
+
+function showTypedTime() {
+  const typed = customerById("bookingTime").value === "custom";
+  const input = customerById("bookingTimeCustom");
+  input.hidden = !typed;
+  input.required = typed;
+  if (typed) input.focus();
+  updateBookingSummary();
+}
+
 function updateBookingSummary() {
   const service = selectedService();
   const date = customerById("bookingDate").value;
-  const time = customerById("bookingTime").value;
+  const time = bookingTime();
   customerById("bookingSummaryService").textContent = service ? service.name : "-";
   customerById("bookingSummaryTotal").textContent = service ? `PHP ${Number(service.price).toLocaleString("en-PH")}` : "-";
   customerById("bookingSummarySchedule").textContent = date && time
@@ -172,7 +190,8 @@ customerById("changeBookingShop").addEventListener("click", () => {
 });
 
 customerById("bookingDate").addEventListener("change", updateBookingSummary);
-customerById("bookingTime").addEventListener("change", updateBookingSummary);
+customerById("bookingTime").addEventListener("change", showTypedTime);
+customerById("bookingTimeCustom").addEventListener("input", updateBookingSummary);
 
 customerById("customerBookingForm").addEventListener("submit", async event => {
   event.preventDefault();
@@ -197,7 +216,7 @@ customerById("customerBookingForm").addEventListener("submit", async event => {
     p_contact: customerById("bookingContact").value.trim(),
     p_service: service.name,
     p_date: customerById("bookingDate").value,
-    p_time: customerById("bookingTime").value,
+    p_time: bookingTime(),
     p_notes: customerById("bookingNotes").value.trim()
   });
   submitButton.disabled = false;
@@ -215,7 +234,7 @@ customerById("customerBookingForm").addEventListener("submit", async event => {
   event.target.reset();
   configureBookingDate();
   renderServiceOptions();
-  updateBookingSummary();
+  showTypedTime(); // back to the usual times
   customerById("bookingConfirmation").scrollIntoView({ behavior: "smooth", block: "nearest" });
 });
 

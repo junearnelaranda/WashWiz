@@ -62,6 +62,7 @@
               <label>Contact Number<input id="bookingContact" type="tel" placeholder="0917 555 0123" autocomplete="tel" inputmode="tel" required></label>
               <label>Drop-off Date<input id="bookingDate" type="date" required></label>
               <label>Drop-off Time
+                <span class="booking-time-row">
                 <select id="bookingTime" required>
                   <option value="">Select a time</option>
                   <option>8:00 AM</option>
@@ -70,7 +71,10 @@
                   <option>2:00 PM</option>
                   <option>4:00 PM</option>
                   <option>6:00 PM</option>
+                  <option value="custom">Type a time...</option>
                 </select>
+                <input id="bookingTimeCustom" class="booking-time-custom" type="time" step="300" aria-label="Type your drop-off time" hidden>
+                </span>
               </label>
             </div>
 
