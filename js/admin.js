@@ -7,15 +7,16 @@
   const $ = id => document.getElementById(id);
   const peso = value => `PHP ${Number(value || 0).toLocaleString("en-PH")}`;
   const money = value => `₱${Number(value || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const PAY_WORDS = { pending: "Waiting for PayMongo", paid: "Paid", failed: "Didn't start", expired: "Not completed", refunded: "Refunded" };
-  const PAY_TONE = { pending: "warn", paid: "ok", failed: "bad" };
-  const METHOD_WORDS = { gcash: "GCash", qrph: "QR Ph" };
+  const PAY_WORDS = { pending: "Waiting for PayMongo", submitted: "Waiting for you", paid: "Paid", rejected: "Rejected", failed: "Didn't start", expired: "Not completed", refunded: "Refunded" };
+  const PAY_TONE = { pending: "warn", submitted: "warn", paid: "ok", rejected: "bad", failed: "bad" };
+  const METHOD_WORDS = { gcash: "GCash", qrph: "QR Ph", gcash_qr: "GCash QR" };
   const PRICE_RANGE = "Enter a price from ₱20 to ₱100,000.";
   const PLAN_LENGTH = { free_day: "24 hours", monthly: "1 month", yearly: "1 year" };
   const manilaMonth = iso => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit" });
   const todayISO = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 
-  const D = { shops: [], machines: [], bookings: [], staff: [], shopMessages: [], applications: [], plans: [], payments: [] };
+  const D = { shops: [], machines: [], bookings: [], staff: [], shopMessages: [], applications: [], plans: [], payments: [], paymentSettings: null };
+  let gcashDraft = null; // { blob, url }: a clean QR read from the picture the admin chose, not saved yet
   const ui = { view: "overview", shop: "all", status: "all", search: "", chatShop: null, openShop: null, appTab: "submitted", appId: null, payFilter: "all" };
   let me = null;
   let reviewing = false;
@@ -40,7 +41,7 @@
 
   // ---------- data ----------
   async function load() {
-    const [shops, machines, bookings, staff, shopMessages, applications, plans, payments] = await Promise.all([
+    const [shops, machines, bookings, staff, shopMessages, applications, plans, payments, paymentSettings] = await Promise.all([
       db.client.from("shops").select("*").order("sort_order"),
       db.client.from("machines").select("*").order("sort_order"),
       db.client.from("bookings").select("*").order("created_at", { ascending: false }).limit(1000),
@@ -48,12 +49,13 @@
       db.client.from("shop_messages").select("*").order("id"),
       db.client.from("applications").select("*").order("created_at", { ascending: false }),
       db.client.from("plans").select("*").order("sort_order"),
-      db.client.from("payments").select("*").order("created_at", { ascending: false }).limit(1000)
+      db.client.from("payments").select("*").order("created_at", { ascending: false }).limit(1000),
+      db.client.from("payment_settings").select("*").eq("id", 1).maybeSingle()
     ]);
     const error = shops.error || machines.error || bookings.error || staff.error || shopMessages.error || applications.error || plans.error || payments.error;
     if (error) return fail(error);
     Object.assign(D, { shops: shops.data, machines: machines.data, bookings: bookings.data, staff: staff.data, shopMessages: shopMessages.data,
-      applications: applications.data, plans: plans.data, payments: payments.data });
+      applications: applications.data, plans: plans.data, payments: payments.data, paymentSettings: paymentSettings.data || null });
     render();
     return true;
   }
@@ -70,8 +72,12 @@
     const waiting = D.applications.filter(app => app.status === "submitted").length;
     $("adminAppBadge").textContent = waiting;
     $("adminAppBadge").classList.toggle("hidden", !waiting);
+    const payWaiting = D.payments.filter(payment => payment.status === "submitted").length;
+    $("adminPayBadge").textContent = payWaiting;
+    $("adminPayBadge").classList.toggle("hidden", !payWaiting);
     ({ overview, applications: applicationsView, payments: paymentsView, plans: plansView, shops: shopsView, bookings: bookingsView, facilities, chats })[ui.view]();
   }
+  $("adminView").addEventListener("change", event => { if (event.target.id === "gcashQrFile") chooseGcashQr(event.target); });
   $("adminView").addEventListener("focusout", () => setTimeout(() => { if (pending) render(); }, 60));
 
   function setTitle(title, subtitle) { $("adminTitle").textContent = title; $("adminSubtitle").textContent = subtitle; }
@@ -112,7 +118,8 @@
 
   // Every payment PayMongo was asked to take. Only PayMongo-confirmed, live payments count as income.
   function paymentsView() {
-    setTitle("Payments", "GCash and QR Ph payments through PayMongo");
+    const waiting = D.payments.filter(payment => payment.status === "submitted").length;
+    setTitle("Payments", waiting ? `${waiting} GCash payment${waiting === 1 ? "" : "s"} waiting for you to check` : "Plan payments from shop owners");
     const livePaid = D.payments.filter(payment => payment.status === "paid" && payment.livemode === true);
     const month = manilaMonth(new Date().toISOString());
     const thisMonth = livePaid.filter(payment => manilaMonth(payment.paid_at) === month);
@@ -127,7 +134,7 @@
         <td>${esc(METHOD_WORDS[payment.method] || "—")}</td>
         <td><span class="pill ${PAY_TONE[payment.status] || ""}">${esc(PAY_WORDS[payment.status] || payment.status)}</span>${payment.livemode === false ? ' <span class="pill test">Test</span>' : ""}</td>
         <td>${esc(payment.reference)}</td>
-        <td><small style="display:inline">${esc(payment.payment_id || "—")}</small></td></tr>`).join("");
+        <td>${paymentDetails(payment)}</td></tr>`).join("");
     const filters = [["all", "All"], ["live", "Live"], ["test", "Test"]];
     $("adminView").innerHTML = `<div class="admin-stats">
         ${card("Paid this month", "payLiveMonth", money(sum(thisMonth)), `${thisMonth.length} live payment${thisMonth.length === 1 ? "" : "s"}, Manila time`)}
@@ -135,13 +142,121 @@
       </div>
       <div class="admin-toolbar">${filters.map(([id, label]) =>
         `<button class="btn sm ${ui.payFilter === id ? "primary" : ""}" type="button" data-pay-filter="${id}">${label}</button>`).join("")}</div>
-      <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Date</th><th>Shop</th><th>Plan</th><th>Amount</th><th>Method</th><th>Status</th><th>Reference</th><th>PayMongo id</th></tr></thead>
+      <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Date</th><th>Shop</th><th>Plan</th><th>Amount</th><th>Method</th><th>Status</th><th>Reference</th><th>Details</th></tr></thead>
       <tbody>${rows || '<tr><td colspan="8" class="empty">No payments yet.</td></tr>'}</tbody></table></div>`;
+  }
+
+  // A GCash QR payment: the owner's GCash reference, their receipt screenshot, and Confirm / Reject while it waits.
+  function paymentDetails(payment) {
+    if (payment.method !== "gcash_qr") return `<small style="display:inline">${esc(payment.payment_id || "—")}</small>`;
+    const id = esc(payment.id);
+    return `<div class="admin-gcash-pay">
+      <span>GCash ref <b>${esc(payment.gcash_reference || "—")}</b></span>
+      ${payment.proof_path ? `<button class="btn sm" type="button" data-gcash-proof="${id}">View screenshot</button>` : ""}
+      ${payment.status === "submitted" ? `<span class="admin-gcash-actions">
+        <button class="btn sm primary" type="button" data-gcash-confirm="${id}">Confirm</button>
+        <button class="btn sm danger" type="button" data-gcash-reject="${id}">Reject</button></span>` : ""}
+      ${payment.review_note ? `<small>${esc(payment.review_note)}</small>` : ""}</div>`;
+  }
+
+  async function openProof(button) {
+    const payment = D.payments.find(item => item.id === button.dataset.gcashProof);
+    // Opened first so the browser doesn't block it as a pop-up; the private link is filled in when it's ready.
+    const tab = window.open("", "_blank");
+    const { data, error } = await db.client.storage.from("payment-proofs").createSignedUrl(payment.proof_path, 300);
+    if (error || !data?.signedUrl) { tab?.close(); fail(error || { message: "Couldn't open the screenshot." }); return; }
+    if (tab) tab.location.href = data.signedUrl; else window.location.assign(data.signedUrl);
+  }
+
+  async function reviewGcash(paymentId, approve, button) {
+    const payment = D.payments.find(item => item.id === paymentId);
+    if (!payment) return;
+    const shop = shopName(payment.shop_id);
+    let note = null;
+    if (approve) {
+      if (!window.confirm(`Confirm ${money(payment.amount)} from ${shop}?\n\nOnly confirm after you see GCash reference ${payment.gcash_reference} in your GCash. This starts their plan.`)) return;
+    } else {
+      note = window.prompt(`Why are you rejecting ${shop}'s payment? The owner sees this.`, "");
+      if (note === null) return;
+      if (!note.trim()) { toast("Write why, so the owner can fix it.", true); return; }
+      note = note.trim();
+    }
+    button.disabled = true;
+    const { data, error } = await db.client.rpc("review_gcash_payment", { p_payment: paymentId, p_approve: approve, p_note: note });
+    if (error) { button.disabled = false; fail(error); return; }
+    if (approve && data?.first_paid) {
+      await db.client.functions.invoke("send-email", { body: { template: "thank_you", shop_id: payment.shop_id, payment_id: paymentId } });
+    }
+    toast(approve ? `Confirmed. ${shop}'s plan runs until ${when(data.plan_ends_at)}.` : `Rejected. ${shop} sees your reason.`);
+    await load();
+  }
+
+  // The admin's GCash: from any GCash picture, only the QR code is kept, redrawn clean. Owners see it with the name and number.
+  function gcashCard() {
+    const settings = D.paymentSettings || {};
+    const saved = settings.qr_path ? db.client.storage.from("payment-qr").getPublicUrl(settings.qr_path).data.publicUrl : "";
+    const preview = gcashDraft ? `<img src="${gcashDraft.url}" alt="New GCash QR" data-new>`
+      : saved ? `<img src="${esc(saved)}" alt="Your GCash QR">` : '<span class="admin-gcash-empty">No QR yet</span>';
+    return `<section class="admin-card admin-gcash" id="gcashCard">
+      <div class="admin-gcash-qr" id="gcashQrPreview">${preview}</div>
+      <div class="admin-gcash-form">
+        <h3>GCash for plan payments</h3>
+        <p class="admin-note">Owners pay by scanning this QR or sending to this number, then send you the reference number and a screenshot.</p>
+        <label>Account name<input id="gcashName" type="text" autocomplete="off" value="${esc(settings.gcash_name || "")}" placeholder="As shown in GCash"></label>
+        <label>GCash number<input id="gcashNumber" type="tel" inputmode="tel" autocomplete="off" value="${esc(settings.gcash_number || "")}" placeholder="0917 123 4567"></label>
+        <div class="admin-gcash-buttons">
+          <label class="btn">${saved || gcashDraft ? "Change QR picture" : "Choose GCash QR picture"}<input id="gcashQrFile" type="file" accept="image/*" hidden></label>
+          <button class="btn primary" type="button" id="gcashSave">Save</button>
+        </div>
+        <small id="gcashQrNote" class="admin-gcash-note">Use a screenshot of your GCash QR. Only the QR code is kept; the rest of the picture is not saved.</small>
+      </div>
+    </section>`;
+  }
+
+  async function chooseGcashQr(input) {
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    const note = $("gcashQrNote");
+    note.textContent = "Reading the QR...";
+    note.classList.remove("bad");
+    try {
+      const text = await window.WashWizQR.read(file);
+      if (!text) throw new Error("We couldn't find a QR code in that picture. Try a clearer screenshot of your GCash QR.");
+      if (!text.startsWith("000201")) throw new Error("That QR isn't a GCash / QR Ph payment code. Use the QR from GCash > Receive > QR.");
+      gcashDraft = await window.WashWizQR.png(text);
+      $("gcashQrPreview").innerHTML = `<img src="${gcashDraft.url}" alt="New GCash QR" data-new>`;
+      note.textContent = "QR ready. Check the name and number, then Save.";
+    } catch (error) {
+      note.textContent = error.message;
+      note.classList.add("bad");
+    }
+  }
+
+  async function saveGcash(button) {
+    const name = $("gcashName").value.trim();
+    const number = $("gcashNumber").value.trim();
+    if (!name) { toast("Enter the GCash account name.", true); return; }
+    if (!gcashDraft && !D.paymentSettings?.qr_path) { toast("Choose your GCash QR picture first.", true); return; }
+    button.disabled = true;
+    let path = null;
+    if (gcashDraft) {
+      path = `gcash-${Date.now()}.png`;
+      const { error } = await db.client.storage.from("payment-qr").upload(path, gcashDraft.blob, { contentType: "image/png", upsert: false });
+      if (error) { button.disabled = false; fail(error); return; }
+    }
+    const { error } = await db.client.rpc("set_gcash_details", { p_name: name, p_number: number, p_qr_path: path });
+    button.disabled = false;
+    if (error) { fail(error); return; }
+    gcashDraft = null;
+    toast("Saved. Owners now see this GCash QR on Billing.");
+    $("gcashSave").blur();
+    await load();
   }
 
   // Prices owners pay. Empty = not on sale. PayMongo's minimum is ₱20.
   function plansView() {
-    setTitle("Plans & prices", "What shop owners pay for WashWiz");
+    setTitle("Plans & prices", "What shop owners pay for WashWiz, and the GCash they pay to");
     const rows = D.plans.map(plan => `<tr>
         <td><strong>${esc(plan.name)}</strong></td>
         <td>${esc(PLAN_LENGTH[plan.id] || "")}</td>
@@ -149,7 +264,7 @@
           aria-label="${esc(plan.name)} price in pesos" data-plan-price="${esc(plan.id)}" value="${plan.price === null || plan.price === undefined ? "" : esc(plan.price)}"${plan.id === "free_day" ? " disabled" : ""}></td>
         <td><label class="admin-check"><input type="checkbox" data-plan-active="${esc(plan.id)}"${plan.active !== false ? " checked" : ""}> Offered</label></td>
         <td><button class="btn sm primary" type="button" data-plan-save="${esc(plan.id)}">Save</button></td></tr>`).join("");
-    $("adminView").innerHTML = `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Plan</th><th>Length</th><th>Price (₱)</th><th>On/off</th><th></th></tr></thead>
+    $("adminView").innerHTML = `${gcashCard()}<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Plan</th><th>Length</th><th>Price (₱)</th><th>On/off</th><th></th></tr></thead>
       <tbody>${rows}</tbody></table></div>
       <p class="admin-note">Monthly and Yearly can be bought once they have a price. A new price applies to checkouts started after you save it.</p>`;
   }
@@ -361,6 +476,14 @@
     if (payFilter) { ui.payFilter = payFilter.dataset.payFilter; render(); }
     const planSave = event.target.closest("[data-plan-save]");
     if (planSave) { savePlan(planSave); return; }
+    const gcashSave = event.target.closest("#gcashSave");
+    if (gcashSave) { saveGcash(gcashSave); return; }
+    const proof = event.target.closest("[data-gcash-proof]");
+    if (proof) { openProof(proof); return; }
+    const gcashConfirm = event.target.closest("[data-gcash-confirm]");
+    if (gcashConfirm) { reviewGcash(gcashConfirm.dataset.gcashConfirm, true, gcashConfirm); return; }
+    const gcashReject = event.target.closest("[data-gcash-reject]");
+    if (gcashReject) { reviewGcash(gcashReject.dataset.gcashReject, false, gcashReject); return; }
     const openShop = event.target.closest("[data-open-shop]");
     if (openShop) { ui.openShop = ui.openShop === openShop.dataset.openShop ? null : openShop.dataset.openShop; render(); }
     const shopButton = event.target.closest("[data-shop-status]");

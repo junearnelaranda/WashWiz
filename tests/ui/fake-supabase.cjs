@@ -35,6 +35,7 @@ function applyFilters(rows, params) {
  * Fakes the Supabase API for one page.
  * data: { user, staff: [], shops: [], machines: [], bookings: [], threads: [], messages: [], shopMessages: [], plans: [], applications: [] }
  * handlers: { "rpc/name": (body) => ({ status, body }), "functions/name": (body) => ({ status, body }), "auth/token": (body) => ({ status, body }) }
+ * Storage: uploads are recorded as { method, path: "storage/upload/<bucket>/<path>", contentType }; signed links as "storage/sign/<bucket>/<path>".
  * Returns { calls }: every write, RPC, function and auth call as { method, path, body } (auth calls also carry the query).
  */
 async function fakeSupabase(page, data, handlers = {}) {
@@ -42,8 +43,10 @@ async function fakeSupabase(page, data, handlers = {}) {
   const tables = {
     staff: data.staff || [], shops: data.shops || [], machines: data.machines || [], bookings: data.bookings || [],
     support_threads: data.threads || [], support_messages: data.messages || [], shop_messages: data.shopMessages || [],
-    plans: data.plans || [], applications: data.applications || [], payments: data.payments || []
+    plans: data.plans || [], applications: data.applications || [], payments: data.payments || [],
+    payment_settings: data.paymentSettings || []
   };
+  const files = new Map(); // storage: "bucket/path" -> uploaded bytes
   const user = data.user;
   const session = {
     access_token: "fake-token", refresh_token: "fake-refresh", token_type: "bearer", expires_in: 3600,
@@ -68,6 +71,24 @@ async function fakeSupabase(page, data, handlers = {}) {
       status, contentType: "application/json", headers: { "access-control-allow-origin": "*", ...headers },
       body: payload === undefined ? "" : JSON.stringify(payload)
     });
+
+    const storage = /^\/storage\/v1\/object\/(.+)$/.exec(url.pathname);
+    if (storage && method !== "OPTIONS") {
+      const rest = decodeURIComponent(storage[1]);
+      const tinyPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+      if (method === "GET" || method === "HEAD") {
+        const key = rest.replace(/^(public|sign|authenticated)\//, "");
+        return route.fulfill({ status: 200, contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: files.get(key) || tinyPng });
+      }
+      if (rest.startsWith("sign/")) {
+        const key = rest.slice("sign/".length);
+        calls.push({ method, path: `storage/sign/${key}`, body });
+        return json(200, { signedURL: `/object/sign/${key}?token=fake` });
+      }
+      calls.push({ method, path: `storage/upload/${rest}`, contentType: request.headers()["content-type"] || "" });
+      files.set(rest, request.postDataBuffer() || Buffer.alloc(0));
+      return json(200, { Key: rest, Id: "file-1" });
+    }
 
     if (method === "OPTIONS") return route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" } });
 

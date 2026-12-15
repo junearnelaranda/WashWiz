@@ -24,15 +24,23 @@
   let busy = false;
   let payments = [];
   let paymentsChannel = null;
+  let gcash = null; // the WashWiz admin's GCash: { gcash_name, gcash_number, qr_path }
+
+  // Paying with WashWiz's GCash QR happens in this window.
+  const gcashDialog = document.createElement("dialog");
+  gcashDialog.id = "gcashDialog";
+  gcashDialog.className = "dashboard-dialog gcash-dialog";
+  gcashDialog.setAttribute("aria-labelledby", "gcashDialogTitle");
+  document.body.append(gcashDialog);
 
   // Coming back from PayMongo: ?payment=success|cancelled&id=<payment id>. Kept in memory; the address is cleaned up.
   const query = new URLSearchParams(location.search);
   const paymentReturn = ["success", "cancelled"].includes(query.get("payment")) && query.get("id")
     ? { state: query.get("payment"), id: query.get("id") } : null;
 
-  const STATUS_WORDS = { pending: "Waiting for PayMongo", paid: "Paid", failed: "Didn't start", expired: "Not completed", refunded: "Refunded" };
-  const STATUS_TONE = { pending: "warning", paid: "success", failed: "danger", expired: "", refunded: "" };
-  const METHOD_WORDS = { gcash: "GCash", qrph: "QR Ph" };
+  const STATUS_WORDS = { pending: "Waiting for PayMongo", submitted: "Waiting for WashWiz", paid: "Paid", rejected: "Rejected", failed: "Didn't start", expired: "Not completed", refunded: "Refunded" };
+  const STATUS_TONE = { pending: "warning", submitted: "warning", paid: "success", rejected: "danger", failed: "danger", expired: "", refunded: "" };
+  const METHOD_WORDS = { gcash: "GCash", qrph: "QR Ph", gcash_qr: "GCash" };
 
   const peso = value => `₱${Number(value).toLocaleString("en-PH", { maximumFractionDigits: 2 })}`;
   const firstName = name => String(name || "").trim().split(/\s+/)[0] || "";
@@ -56,7 +64,7 @@
 
   function steps(current, notes = []) {
     const names = [["Apply", "Answer a few questions about you and your shop."], ["We review", "The WashWiz team checks your application and emails you."],
-      ["Choose a plan", "Start a free day, or pay with GCash or QR Ph."], ["Go live", "Add machines, prices and staff, then open your shop."]];
+      ["Choose a plan", "Start a free day, or pay with GCash."], ["Go live", "Add machines, prices and staff, then open your shop."]];
     return `<ol class="billing-steps">${names.map(([name, text], index) => {
       const state = index < current ? "done" : index === current ? "now" : "";
       return `<li class="billing-step ${state}"><span class="billing-step-number">${index < current ? "✓" : index + 1}</span><b>${name}</b><span>${esc(notes[index] ?? text)}</span></li>`;
@@ -82,7 +90,7 @@
       if (plan.price === null || plan.price === undefined || Number(plan.price) <= 0) {
         return planCard(plan, '<button type="button" class="primary-btn billing-block" disabled>Not on sale yet</button>');
       }
-      return planCard(plan, `<button type="button" class="primary-btn billing-block" data-pay="${esc(plan.id)}">Pay ${peso(plan.price)} with GCash / QR Ph</button>`);
+      return planCard(plan, `<button type="button" class="primary-btn billing-block" data-pay="${esc(plan.id)}">Pay ${peso(plan.price)} with GCash</button>`);
     }).filter(Boolean);
     return `<div class="billing-plans">${cards.join("")}</div>`;
   }
@@ -96,7 +104,7 @@
         <td>${esc(planName(row.plan_id))}</td>
         <td>${peso(row.amount)}</td>
         <td>${esc(METHOD_WORDS[row.method] || "—")}</td>
-        <td><span class="status-pill ${STATUS_TONE[row.status] || ""}">${esc(STATUS_WORDS[row.status] || row.status)}</span>${row.livemode === false ? ' <span class="billing-test-badge">Test</span>' : ""}</td>
+        <td><span class="status-pill ${STATUS_TONE[row.status] || ""}">${esc(STATUS_WORDS[row.status] || row.status)}</span>${row.livemode === false ? ' <span class="billing-test-badge">Test</span>' : ""}${row.status === "rejected" && row.review_note ? `<small class="billing-reject-note">${esc(row.review_note)}</small>` : ""}</td>
         <td><code>${esc(row.reference)}</code></td>
       </tr>`).join("");
     return `<section class="clay billing-card"><h3>Payment history</h3>
@@ -119,6 +127,21 @@
     return `<div class="billing-banner warn" id="paymentReturn"><div><b>Waiting for PayMongo to confirm your payment.</b>
       <p>This usually takes a few seconds. Your plan starts as soon as PayMongo confirms it.</p></div>
       <button id="checkPayment" type="button" class="secondary-btn">Check again</button></div>`;
+  }
+
+  // A GCash payment waiting for WashWiz, or the newest one rejected (with the reason), shown at the top.
+  function gcashBanner() {
+    const latest = [...payments].filter(row => row.method === "gcash_qr").sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
+    if (!latest) return "";
+    if (latest.status === "submitted") {
+      return banner("warn", `Payment sent. WashWiz will check your GCash payment of ${peso(latest.amount)}.`,
+        "This usually takes less than a day. Your plan starts as soon as it's confirmed; this page updates by itself.", "gcashWaiting");
+    }
+    if (latest.status === "rejected") {
+      return banner("bad", "Your GCash payment wasn't confirmed.",
+        `Reason from WashWiz: “${esc(latest.review_note || "")}” You can pay again below, or message WashWiz on Support.`, "gcashRejected");
+    }
+    return "";
   }
 
   function cleanReturnAddress() {
@@ -223,11 +246,11 @@
   function approvedScreen(shop) {
     const name = firstName(ownApplication?.owner_name);
     return `${head("Choose a plan to open your dashboard.", "Approved", "success")}
-      ${returnBanner(shop)}
+      ${returnBanner(shop)}${gcashBanner()}
       ${banner("ok", `You're approved${name ? `, ${esc(name)}` : ""}!`, `${esc(shop.name)} is ready on WashWiz. Pick a plan below to unlock your dashboard.`, "billingApproved")}
       ${ownerPlanCards(shop)}
       <p id="billingMessage" class="settings-feedback" role="status" aria-live="polite"></p>
-      <section class="clay billing-card billing-pay-note"><p class="billing-muted">Monthly and Yearly are paid with GCash or QR Ph on PayMongo's secure page. Your plan starts as soon as PayMongo confirms the payment.</p></section>
+      <section class="clay billing-card billing-pay-note"><p class="billing-muted">Monthly and Yearly are paid with GCash: scan WashWiz's QR, then send the reference number and a screenshot. Your plan starts as soon as WashWiz confirms it.</p></section>
       ${payments.length ? paymentHistory() : ""}`;
   }
 
@@ -267,11 +290,11 @@
 
   function activeScreen(shop) {
     return `${head("Your plan and your shop.", "Active", "success")}
-      ${returnBanner(shop)}
+      ${returnBanner(shop)}${gcashBanner()}
       <div id="billingActive">${currentPlanCard(shop, false)}</div>
       ${checklist(shop)}
       <section class="clay billing-card"><h3>Renew or switch</h3>
-        <p class="billing-muted">Pay with GCash or QR Ph. A new plan starts right after your current one ends, so you never lose days.</p>
+        <p class="billing-muted">Pay with GCash. A new plan starts right after your current one ends, so you never lose days.</p>
         ${ownerPlanCards(shop)}
         <p id="payMessage" class="settings-feedback" role="status" aria-live="polite"></p>
         ${shop.free_day_used ? '<p class="billing-muted">Free day already used.</p>' : ""}
@@ -281,7 +304,7 @@
 
   function expiredScreen(shop) {
     return `${head("Renew your plan to take new bookings again.", "Expired", "danger")}
-      ${returnBanner(shop)}
+      ${returnBanner(shop)}${gcashBanner()}
       ${banner("bad", "Your plan has ended. Renew to reopen your shop.", "Your shop is hidden from customers and new bookings are paused. Bookings already in progress can still be finished.", "billingExpired")}
       ${currentPlanCard(shop, true)}
       <section class="clay billing-card"><h3>Renew</h3>${ownerPlanCards(shop)}
@@ -312,8 +335,12 @@
   }
 
   async function loadPlans() {
-    const { data } = await db.client.from("plans").select("*").order("sort_order");
-    plans = data || [];
+    const [planRes, gcashRes] = await Promise.all([
+      db.client.from("plans").select("*").order("sort_order"),
+      db.client.from("payment_settings").select("gcash_name,gcash_number,qr_path").eq("id", 1).maybeSingle()
+    ]);
+    plans = planRes.data || [];
+    gcash = gcashRes.data || null;
   }
 
   async function loadOwnerExtras() {
@@ -330,7 +357,7 @@
 
   async function loadPayments(shop) {
     const { data } = await db.client.from("payments")
-      .select("id,plan_id,amount,method,status,reference,livemode,paid_at,created_at")
+      .select("id,plan_id,amount,method,status,reference,livemode,paid_at,created_at,gcash_reference,review_note")
       .eq("shop_id", shop.id).order("created_at", { ascending: false }).limit(50);
     payments = data || [];
     if (paymentsChannel) return;
@@ -338,8 +365,11 @@
     paymentsChannel = db.client.channel(`billing-payments-${shop.id}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "payments", filter: `shop_id=eq.${shop.id}` }, async () => {
         const waiting = paymentReturn && payments.find(item => item.id === paymentReturn.id)?.status !== "paid";
+        const checking = payments.filter(item => item.status === "submitted").map(item => item.id);
         await loadPayments(shop);
         if (waiting && payments.find(item => item.id === paymentReturn.id)?.status === "paid") { location.reload(); return; }
+        // WashWiz confirmed a GCash payment: reload so the plan (and the dashboard) unlocks.
+        if (payments.some(item => checking.includes(item.id) && item.status === "paid")) { location.reload(); return; }
         render();
       })
       .subscribe();
@@ -428,25 +458,90 @@
     window.setTimeout(() => location.reload(), 1200);
   }
 
-  async function payForPlan(button) {
+  // ---------- paying with WashWiz's GCash QR ----------
+  const digits = value => String(value || "").replace(/\D/g, "");
+
+  function payForPlan(button) {
     if (busy) return;
-    busy = true;
-    const label = button.textContent;
-    button.disabled = true;
-    button.textContent = "Opening PayMongo...";
-    const shop = window.WashWizCurrentShop;
-    const { data, error } = await db.client.functions.invoke("create-checkout", {
-      body: { shop_id: shop.id, plan_id: button.dataset.pay, return_to: `${location.origin}${location.pathname}` }
-    });
-    if (error || !data?.checkout_url) {
-      busy = false;
-      button.disabled = false;
-      button.textContent = label;
-      message(error ? await functionError(error, "Couldn't reach PayMongo. Try again in a minute.") : "Couldn't reach PayMongo. Try again in a minute.", true, "payMessage");
+    const plan = plans.find(item => item.id === button.dataset.pay);
+    if (!plan) return;
+    if (!gcash?.qr_path) {
+      message("GCash payment isn't ready yet. Message WashWiz on Support.", true, byId("payMessage") ? "payMessage" : "billingMessage");
       return;
     }
-    location.assign(data.checkout_url);
+    const qr = db.client.storage.from("payment-qr").getPublicUrl(gcash.qr_path).data.publicUrl;
+    gcashDialog.dataset.plan = plan.id;
+    gcashDialog.innerHTML = `<div class="dashboard-dialog-head"><h3 id="gcashDialogTitle">Pay ${peso(plan.price)} for ${esc(plan.name)}</h3>
+        <button class="icon-btn" type="button" data-close-gcash aria-label="Close" title="Close">${dashboardIcon("x")}</button></div>
+      <div class="gcash-pay">
+        <div class="gcash-qr-card">
+          <img src="${esc(qr)}" alt="WashWiz GCash QR code" width="220" height="220">
+          <span class="gcash-scan-hint">Scan with GCash</span>
+        </div>
+        <dl class="gcash-details">
+          <div><dt>Account name</dt><dd><b>${esc(gcash.gcash_name || "")}</b></dd></div>
+          ${gcash.gcash_number ? `<div><dt>GCash number</dt><dd><b>${esc(gcash.gcash_number)}</b>
+            <button class="gcash-copy" type="button" id="gcashCopyNumber" data-copy="${esc(digits(gcash.gcash_number))}">${dashboardIcon("copy")}<span>Copy</span></button></dd></div>` : ""}
+          <div><dt>Amount</dt><dd><b>${peso(plan.price)}</b>
+            <button class="gcash-copy" type="button" id="gcashCopyAmount" data-copy="${esc(String(Number(plan.price)))}">${dashboardIcon("copy")}<span>Copy</span></button></dd></div>
+        </dl>
+        <ol class="gcash-steps">
+          <li>Open GCash and scan the QR${gcash.gcash_number ? ", or Send Money to the number" : ""}.</li>
+          <li>Pay exactly <b>${peso(plan.price)}</b>.</li>
+          <li>Enter the 13-digit reference number from your GCash receipt, attach a screenshot of it, and send.</li>
+        </ol>
+        <form id="gcashForm" class="gcash-form" novalidate>
+          <label>GCash reference number<input id="gcashReference" type="text" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="1234 567 890123"></label>
+          <label class="gcash-proof">Screenshot of your GCash receipt<input id="gcashProof" type="file" accept="image/png,image/jpeg,image/webp"></label>
+          <p id="gcashMessage" class="settings-feedback" role="status" aria-live="polite"></p>
+          <button id="gcashSend" class="primary-btn billing-block" type="submit">Send for checking</button>
+        </form>
+      </div>`;
+    gcashDialog.showModal();
   }
+
+  async function copyFrom(button) {
+    try { await navigator.clipboard.writeText(button.dataset.copy); } catch { return; }
+    const label = button.querySelector("span");
+    label.textContent = "Copied!";
+    button.classList.add("copied");
+    window.setTimeout(() => { label.textContent = "Copy"; button.classList.remove("copied"); }, 1600);
+  }
+
+  async function sendGcashPayment() {
+    if (busy) return;
+    const note = text => { byId("gcashMessage").textContent = text; byId("gcashMessage").classList.add("error"); };
+    const reference = digits(byId("gcashReference").value);
+    const file = byId("gcashProof").files?.[0];
+    if (reference.length !== 13) { note("Enter the 13-digit reference number from your GCash receipt."); byId("gcashReference").focus(); return; }
+    if (!file) { note("Attach a screenshot of your GCash receipt."); return; }
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { note("The screenshot must be a PNG, JPG or WebP picture."); return; }
+    if (file.size > 5 * 1024 * 1024) { note("That picture is over 5 MB. Take a screenshot instead of a photo."); return; }
+    busy = true;
+    const button = byId("gcashSend");
+    button.disabled = true;
+    button.textContent = "Sending...";
+    const shop = window.WashWizCurrentShop;
+    const ext = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" }[file.type];
+    const path = `${shop.id}/${crypto.randomUUID()}.${ext}`;
+    const fail = text => { busy = false; button.disabled = false; button.textContent = "Send for checking"; note(text); };
+    const { error: uploadError } = await db.client.storage.from("payment-proofs").upload(path, file, { contentType: file.type, upsert: false });
+    if (uploadError) { fail(db.errorText(uploadError)); return; }
+    const { error } = await db.client.rpc("submit_gcash_payment", { p_shop: shop.id, p_plan: gcashDialog.dataset.plan, p_reference: reference, p_proof_path: path });
+    if (error) { fail(db.errorText(error)); return; }
+    busy = false;
+    gcashDialog.close();
+    await loadPayments(shop);
+    render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  gcashDialog.addEventListener("click", event => {
+    if (event.target.closest("[data-close-gcash]") || event.target === gcashDialog) { gcashDialog.close(); return; }
+    const copy = event.target.closest("[data-copy]");
+    if (copy) copyFrom(copy);
+  });
+  gcashDialog.addEventListener("submit", event => { event.preventDefault(); sendGcashPayment(); });
 
   async function checkPayment(button) {
     if (busy || !paymentReturn) return;

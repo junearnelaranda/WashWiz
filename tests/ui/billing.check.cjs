@@ -162,23 +162,22 @@ async function open(context, data, handlers, file = "billing.html") {
     // ---------- 4 · Approved, no plan yet ----------
     ({ page, calls, errors } = await open(context, ownerData({}), {
       "rpc/start_free_day": () => ({ status: 200, body: new Date(Date.now() + DAY).toISOString() }),
-      "functions/create-checkout": () => ({ status: 503, body: { error: "Payments aren't set up yet." } })
     }));
     await page.locator("#billingApproved").waitFor();
     text = await billingText(page);
     assert(text.includes("You're approved, Maria!"), "approved banner uses the first name");
     assert(await page.evaluate(() => document.body.classList.contains("plan-locked")), "owner without a plan is plan-locked");
     const monthly = page.locator('[data-plan-card="monthly"] button');
-    assert.equal((await monthly.innerText()).trim(), "Pay ₱1,499 with GCash / QR Ph", "monthly pays its real price");
+    assert.equal((await monthly.innerText()).trim(), "Pay ₱1,499 with GCash", "monthly pays its real price");
     assert(await monthly.isEnabled(), "monthly can be bought");
     const yearly = page.locator('[data-plan-card="yearly"] button');
     assert(await yearly.isDisabled(), "yearly has no price yet");
     assert.equal((await yearly.innerText()).trim(), "Not on sale yet");
     await noSamplePrice(page, "approved");
-    // Payments not set up: the owner is told, nothing is shown as paid, and the button works again.
+    // WashWiz's GCash isn't set up yet: the owner is told, nothing is shown as paid, and the button works again.
     await monthly.click();
-    await page.waitForFunction(() => document.getElementById("billingMessage")?.textContent.includes("set up"));
-    assert.equal((await page.locator("#billingMessage").textContent()).trim(), "Payments aren't set up yet.");
+    await page.waitForFunction(() => document.getElementById("billingMessage")?.textContent.includes("isn't ready yet"));
+    assert.equal((await page.locator("#billingMessage").textContent()).trim(), "GCash payment isn't ready yet. Message WashWiz on Support.");
     assert(await monthly.isEnabled(), "pay button usable again after an error");
     await page.locator("#startFreeDay").dblclick();
     await page.waitForFunction(() => document.getElementById("billingMessage")?.textContent.includes("free day"));
@@ -224,7 +223,7 @@ async function open(context, data, handlers, file = "billing.html") {
     assert.deepEqual(errors, [], "no page errors (expired)");
     await page.close();
 
-    // ---------- 6 · Pay with GCash / QR Ph, payment history ----------
+    // ---------- 6 · Payment history (paying with GCash is checked in gcash-qr.check.cjs) ----------
     const payData = ownerData({ plan_id: "monthly", plan_ends_at: ends, free_day_used: true, status: "Active" });
     payData.payments = [
       { id: "p-test", user_id: "u-owner", shop_id: "suds", plan_id: "monthly", amount: 1499, currency: "PHP", method: "qrph", status: "paid",
@@ -234,10 +233,7 @@ async function open(context, data, handlers, file = "billing.html") {
         checkout_session_id: "cs_2", payment_id: "pay_2", reference: "WW-BBBB2222", livemode: true,
         paid_at: new Date(Date.now() - DAY).toISOString(), created_at: new Date(Date.now() - DAY).toISOString() }
     ];
-    ({ page, calls, errors } = await open(context, payData, {
-      "functions/create-checkout": () => ({ status: 200, body: { checkout_url: "https://checkout.paymongo.com/cs_test_check", payment_id: "p-x" } })
-    }));
-    await page.route("https://checkout.paymongo.com/**", route => route.fulfill({ status: 200, contentType: "text/html", body: "<title>PayMongo</title><h1>PayMongo checkout</h1>" }));
+    ({ page, calls, errors } = await open(context, payData));
     await page.locator("#paymentHistory").waitFor();
     assert.equal(await page.locator("#paymentHistory tbody tr").count(), 2, "two payments listed");
     assert.equal(await page.locator("#paymentHistory .billing-test-badge").count(), 1, "one Test badge");
@@ -246,14 +242,7 @@ async function open(context, data, handlers, file = "billing.html") {
     for (const word of ["GCash", "QR Ph", "Paid", "WW-AAAA1111", "WW-BBBB2222", "₱1,499"]) assert(history.includes(word), `history shows ${word}`);
     const firstRow = await page.locator("#paymentHistory tbody tr").first().textContent();
     assert(firstRow.includes("WW-BBBB2222"), "newest payment first");
-    await page.click('[data-pay="monthly"]');
-    await page.waitForURL(/checkout\.paymongo\.com/, { timeout: 15000 });
-    const checkout = calls.filter(call => call.path === "functions/create-checkout");
-    assert.equal(checkout.length, 1);
-    assert.equal(checkout[0].body.shop_id, "suds");
-    assert.equal(checkout[0].body.plan_id, "monthly");
-    assert(String(checkout[0].body.return_to).endsWith("billing.html"), "return_to is the Billing page");
-    assert.deepEqual(errors, [], "no page errors (pay)");
+    assert.deepEqual(errors, [], "no page errors (history)");
     await page.close();
 
     // Back from PayMongo before it confirms: waiting, never "paid"; Check again asks PayMongo.

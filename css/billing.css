@@ -91,3 +91,24 @@
 .billing-table code { color: var(--muted); font-size: 12px; }
 .billing-test-badge { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 999px; color: var(--warning); background: var(--warning-soft); font-size: 10px; font-weight: 800; letter-spacing: .04em; }
 #billing .billing-table .status-pill:not(.success):not(.warning):not(.danger) { color: var(--muted); background: rgba(101, 122, 150, .12); }
+
+/* Paying with WashWiz's GCash QR */
+.icon-copy { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='14' height='14' x='8' y='8' rx='2' ry='2'/%3E%3Cpath d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'/%3E%3C/svg%3E"); }
+.gcash-dialog { width: min(460px, calc(100vw - 24px)); }
+.gcash-pay { display: grid; gap: 16px; }
+.gcash-qr-card { display: grid; justify-items: center; gap: 8px; padding: 18px; border-radius: 22px; background: #fff; box-shadow: var(--shadow-sm); }
+.gcash-qr-card img { width: 220px; height: 220px; image-rendering: pixelated; }
+.gcash-scan-hint { color: var(--primary); font-size: 13px; font-weight: 800; letter-spacing: .02em; }
+.gcash-details { display: grid; gap: 2px; margin: 0; padding: 4px 14px; border-radius: 18px; background: var(--surface-muted, var(--surface)); box-shadow: var(--pressed, none); }
+.gcash-details > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
+.gcash-details > div + div { border-top: 1px solid var(--line, #0000000f); }
+.gcash-details dt { color: var(--muted); font-size: 13px; }
+.gcash-details dd { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 15px; }
+.gcash-copy { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 0; border-radius: 999px; color: var(--primary); background: var(--surface); box-shadow: var(--shadow-sm); font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
+.gcash-copy .dashboard-icon { width: 14px; height: 14px; }
+.gcash-copy.copied { color: #fff; background: var(--success, #16a34a); }
+.gcash-steps { display: grid; gap: 6px; margin: 0; padding-left: 20px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.gcash-form { display: grid; gap: 12px; }
+.gcash-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 700; }
+.gcash-form input[type="file"] { font-size: 13px; }
+.billing-reject-note { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; max-width: 260px; }

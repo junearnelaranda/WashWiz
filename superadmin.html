@@ -18,7 +18,7 @@
         <a class="staff-brand" href="superadmin.html"><img src="logo-transparent.png" alt=""><b>Wash<span>Wiz</span></b></a>
         <button class="admin-nav active" type="button" data-admin-view="overview">Overview</button>
         <button class="admin-nav" type="button" data-admin-view="applications">Applications <b id="adminAppBadge" class="hidden">0</b></button>
-        <button class="admin-nav" type="button" data-admin-view="payments">Payments</button>
+        <button class="admin-nav" type="button" data-admin-view="payments">Payments <b id="adminPayBadge" class="hidden">0</b></button>
         <button class="admin-nav" type="button" data-admin-view="plans">Plans &amp; prices</button>
         <button class="admin-nav" type="button" data-admin-view="shops">Shops &amp; machines</button>
         <button class="admin-nav" type="button" data-admin-view="bookings">All bookings</button>
@@ -41,6 +41,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="js/washwiz-db.js" data-auth="admin"></script>
+    <script src="js/qr-tools.js"></script>
     <script src="js/admin.js"></script>
   </body>
 </html>
