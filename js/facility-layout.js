@@ -82,6 +82,7 @@ const facilityPageMarkup = `
     <!-- Signed in: the sign-in card stays hidden until app.js has checked who it is. -->
     <div id="auth" class="auth-screen${hasSupabaseSession ? " hidden" : ""}">
       <section class="auth-card clay">
+        <a class="auth-back" href="index.html"><span aria-hidden="true">&larr;</span> Back to home</a>
         <div class="auth-brand"><img src="logo-transparent.png" alt="WashWiz logo"><div class="portal-brand"><strong>WashWiz</strong></div></div>
         <div class="tabs" role="tablist" aria-label="Authentication">
           <button class="tab active" data-auth-tab="login">Login</button>
@@ -90,19 +91,19 @@ const facilityPageMarkup = `
 
         <form id="loginForm" class="auth-form">
           <label>Facility email<input id="facilityLoginEmail" type="email" autocomplete="username" required></label>
-          <label>Password<input id="facilityLoginPassword" type="password" autocomplete="current-password" required></label>
+          <label>Password<span class="password-field"><input id="facilityLoginPassword" type="password" autocomplete="current-password" required><button class="password-toggle" type="button" data-toggle-password aria-label="Show password" aria-pressed="false" title="Show password"></button></span></label>
           <button class="primary-btn" type="submit">Enter Facility Dashboard</button>
           <button type="button" class="auth-link" id="forgotPassword">Forgot password?</button>
         </form>
 
         <form id="newPasswordForm" class="auth-form hidden">
-          <label>New password<input id="newPassword" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" required></label>
+          <label>New password<span class="password-field"><input id="newPassword" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" required><button class="password-toggle" type="button" data-toggle-password aria-label="Show password" aria-pressed="false" title="Show password"></button></span></label>
           <button class="primary-btn" type="submit">Save new password</button>
         </form>
 
         <form id="registerForm" class="auth-form hidden">
           <label>Facility email<input id="facilityEmail" type="email" autocomplete="username" required></label>
-          <label>Password<input id="facilityPassword" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" required></label>
+          <label>Password<span class="password-field"><input id="facilityPassword" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" required><button class="password-toggle" type="button" data-toggle-password aria-label="Show password" aria-pressed="false" title="Show password"></button></span></label>
           <button class="primary-btn" type="submit">Create Account</button>
           <small class="auth-note">For laundry shop owners. After you register, apply on Billing. Your shop opens once WashWiz approves it and you choose a plan.</small>
         </form>
@@ -444,3 +445,17 @@ const facilityPageMarkup = `
 
 document.body.insertAdjacentHTML("afterbegin", facilityPageMarkup);
 window.WashWizSettings.apply();
+
+// Show or hide a password with the eye next to it. The typed password is kept either way.
+document.addEventListener("click", event => {
+  const toggle = event.target.closest("[data-toggle-password]");
+  if (!toggle) return;
+  const input = toggle.previousElementSibling;
+  const show = input.type === "password";
+  input.type = show ? "text" : "password";
+  const label = show ? "Hide password" : "Show password";
+  toggle.setAttribute("aria-pressed", String(show));
+  toggle.setAttribute("aria-label", label);
+  toggle.title = label;
+  input.focus({ preventScroll: true });
+});

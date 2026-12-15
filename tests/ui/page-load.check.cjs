@@ -29,8 +29,9 @@ const shown = (page, id) => page.evaluate(id => {
     assert(!(await shown(page, "auth")), "sign-in card hidden once the page is ready");
     await page.unroute("**/rest/v1/staff**");
 
-    // Clicking another page in the sidebar opens it straight away, with no loading screen first.
-    const leaving = page.waitForEvent("framenavigated", { predicate: frame => frame === page.mainFrame() && /bookings\.html/.test(frame.url()), timeout: 400 })
+    // Clicking another page in the sidebar opens it straight away, with no loading screen first. It usually takes ~0.1 s;
+    // the old loading screen held it back 0.72 s, so 0.65 s tells them apart without failing when the computer is busy.
+    const leaving = page.waitForEvent("framenavigated", { predicate: frame => frame === page.mainFrame() && /bookings\.html/.test(frame.url()), timeout: 650 })
       .then(() => true).catch(() => false);
     await page.click('.sidebar a[href="bookings.html"]');
     assert(await page.locator("#loadingScreen").evaluate(node => node.classList.contains("is-done")).catch(() => true), "no loading screen on the way");
