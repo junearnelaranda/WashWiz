@@ -367,7 +367,10 @@
     if (shopButton) {
       shopButton.disabled = true;
       const { error } = await db.client.from("shops").update({ status: shopButton.dataset.shopStatus }).eq("id", shopButton.dataset.shop);
-      if (error) { shopButton.disabled = false; fail(error); } else toast(shopButton.dataset.shopStatus === "Active" ? "Shop is open to customers." : "Shop paused and hidden from customers.");
+      if (error) { shopButton.disabled = false; fail(error); return; }
+      toast(shopButton.dataset.shopStatus === "Active" ? "Shop is open to customers." : "Shop paused and hidden from customers.");
+      // Show the result now; live updates from the database can arrive late or not at all.
+      await load();
     }
     const accountButton = event.target.closest("[data-account-status]");
     if (accountButton) {
@@ -381,6 +384,7 @@
         await db.client.from("shops").update({ status: status === "active" ? "Active" : "Paused" }).eq("id", account.shop_id);
         toast(status === "active" ? "Owner turned on and their shop reopened." : "Owner turned off and their shop paused.");
       } else toast(status === "active" ? "Staff member can sign in again." : "Staff member turned off.");
+      await load();
     }
     const chatShop = event.target.closest("[data-chat-shop]");
     if (chatShop) { ui.chatShop = chatShop.dataset.chatShop; render(); }
@@ -428,6 +432,7 @@
     if (error) { fail(error); return; }
     input.value = "";
     input.blur();
+    await load();
   });
 
   $("adminSignOut").addEventListener("click", async () => {
