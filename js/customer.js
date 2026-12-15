@@ -281,6 +281,78 @@ db.client.channel("customer-shops")
   .on("postgres_changes", { event: "*", schema: "public", table: "shops" }, refreshShops)
   .subscribe();
 
+// ---------- Scan the QR on a receipt from a photo ----------
+// The QR holds the shop's order link (customer.html#verify-ORDER-ID). Phones that can read QR codes do it themselves
+// (BarcodeDetector); other browsers load the small jsQR reader the first time it is needed.
+const JSQR_URL = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js";
+let jsQrLoading = null;
+function loadJsQr() {
+  jsQrLoading ||= new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = JSQR_URL;
+    script.onload = () => resolve(window.jsQR);
+    script.onerror = () => { jsQrLoading = null; reject(new Error("QR reader could not load. Check your connection.")); };
+    document.head.append(script);
+  });
+  return jsQrLoading;
+}
+
+async function readQrText(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  if ("BarcodeDetector" in window) {
+    try {
+      const found = await new window.BarcodeDetector({ formats: ["qr_code"] }).detect(canvas);
+      if (found.length) return found[0].rawValue;
+    } catch { /* fall back to jsQR */ }
+  }
+  const jsQR = await loadJsQr();
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+  return jsQR(pixels.data, canvas.width, canvas.height, { inversionAttempts: "attemptBoth" })?.data || null;
+}
+
+// The order ID inside a WashWiz receipt QR: the shared order link, or a bare order ID.
+function orderIdFromQr(text) {
+  const link = String(text || "").match(/#verify-([^#?&\s]+)/);
+  if (link) return decodeURIComponent(link[1]).toUpperCase();
+  return /^(WW|WI)-[A-Z0-9]{4,}$/i.test(String(text).trim()) ? String(text).trim().toUpperCase() : null;
+}
+
+async function scanQrPhoto(event) {
+  const input = event.target;
+  const file = input.files?.[0];
+  input.value = ""; // the same photo can be picked again
+  if (!file) return;
+  setMessage("customerVerificationMessage", "loading", "Reading the QR code...");
+  let text = null;
+  try {
+    text = await readQrText(file);
+  } catch (error) {
+    setMessage("customerVerificationMessage", "error", error.message.includes("QR reader") ? error.message : "We couldn't open that photo. Try another one.");
+    return;
+  }
+  if (!text) {
+    setMessage("customerVerificationMessage", "error", "We couldn't find a QR code in that photo. Try again closer, in good light, or type the Order ID below.");
+    return;
+  }
+  const orderId = orderIdFromQr(text);
+  if (!orderId) {
+    setMessage("customerVerificationMessage", "error", "That QR code isn't a WashWiz receipt. Type the Order ID below.");
+    return;
+  }
+  customerById("customerOrderId").value = orderId;
+  setMessage("customerVerificationMessage", "success", `Found order ${orderId}. Enter your full name, then tap Verify Order.`);
+  customerById("customerFullName").focus();
+}
+customerById("qrCamera").addEventListener("change", scanQrPhoto);
+customerById("qrUpload").addEventListener("change", scanQrPhoto);
+
 // A shared link like customer.html#verify-WW-XXXXXXXX opens Verify Order with the code filled in.
 const sharedOrder = location.hash.match(/^#verify-(.+)$/);
 if (sharedOrder) {
