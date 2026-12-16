@@ -15,7 +15,7 @@ window.WashWizDB = (() => {
   const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: STORAGE_KEYS[area] } });
 
   const BUSY = ["Processing", "In Cycle", "Drying"];
-  const DONE = ["Ready for Pickup", "Completed", "Cancelled"];
+  const DONE = ["Ready for Pickup", "Completed", "Cancelled", "Declined"];
   const STATUSES = ["Requested", "Confirmed", "Processing", "In Cycle", "Drying", "Ready for Pickup", "Completed", "Paid", "Cancelled"];
   const SIZES = [["small", "Small"], ["medium", "Medium"], ["large", "Large"], ["xl", "XLarge"]];
 
@@ -44,6 +44,7 @@ window.WashWizDB = (() => {
       date: row.booking_date,
       time: bookingTime(row),
       notes: row.notes || "",
+      declineReason: row.decline_reason || "",
       total: Number(row.total) || 0,
       createdAt: row.created_at
     };

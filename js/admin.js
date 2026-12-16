@@ -35,7 +35,7 @@
   const statusPill = status => {
     const kind = ["Active", "active", "available", "Completed", "Paid", "Ready for Pickup", "resolved"].includes(status) ? "ok"
       : ["Paused", "pending", "occupied", "Requested", "In Cycle", "Drying", "Processing"].includes(status) ? "warn"
-      : ["disabled", "maintenance", "Cancelled"].includes(status) ? "bad" : "";
+      : ["disabled", "maintenance", "Cancelled", "Declined"].includes(status) ? "bad" : "";
     return `<span class="pill ${kind}">${esc(status)}</span>`;
   };
 
@@ -85,7 +85,7 @@
   // ---------- views ----------
   function overview() {
     setTitle("Overview", "Every laundry shop on WashWiz");
-    const counted = D.bookings.filter(booking => booking.status !== "Cancelled");
+    const counted = D.bookings.filter(booking => !["Cancelled", "Declined"].includes(booking.status));
     // Revenue is money a shop has collected: walk-ins pay at the desk, other bookings once marked Paid or Completed.
     const collected = rows => rows.filter(booking => booking.source === "walk-in" || ["Paid", "Completed"].includes(booking.status));
     const sum = rows => collected(rows).reduce((total, booking) => total + Number(booking.total), 0);

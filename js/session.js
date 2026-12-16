@@ -24,6 +24,23 @@ function goVerify() {
   window.location.replace(`customer.html#verify-${encodeURIComponent(requestedOrderId())}`);
 }
 
+// What the shop said about the customer's request, shown above the tabs.
+function renderRequestNotice(order) {
+  const box = sessionById("requestNotice");
+  const shop = esc(order.facility || "The shop");
+  const notices = {
+    Requested: ["waiting", "Request sent", `Waiting for ${shop} to accept. It isn't confirmed yet. This page updates by itself when they answer.`],
+    Confirmed: ["accepted", "Booking accepted", `${shop} accepted your booking. See you at drop-off!`],
+    Declined: ["declined", "Request declined", `${shop} declined this request.${order.decline_reason ? ` <span class="request-reason">Reason: ${esc(order.decline_reason)}</span>` : ""}`]
+  };
+  const notice = notices[order.status];
+  box.classList.toggle("hidden", !notice);
+  if (!notice) { box.innerHTML = ""; return; }
+  const [tone, title, body] = notice;
+  box.className = `request-notice ${tone}`;
+  box.innerHTML = `<div><strong>${title}</strong><p>${body}</p></div>${tone === "declined" ? '<a class="primary-btn compact" href="customer.html">Book another time or shop</a>' : ""}`;
+}
+
 const STEPS = [
   { label: "Booking Requested", statuses: ["Requested"] },
   { label: "Confirmed", statuses: ["Confirmed"] },
@@ -33,7 +50,8 @@ const STEPS = [
 ];
 
 const STATUS_TEXT = {
-  Requested: "Your request is waiting for the shop to confirm it.",
+  Requested: "Your request is waiting for the shop to accept it.",
+  Declined: "The shop declined this request.",
   Confirmed: "The shop confirmed your booking. See you at drop-off!",
   Processing: "The shop is working on your laundry.",
   "In Cycle": "Your laundry is washing now.",
@@ -55,7 +73,11 @@ function renderSessionOrder() {
 
   sessionById("sessionOrderId").textContent = order.id;
   sessionById("chatOrderLabel").textContent = `Regarding Order ${order.id}`;
-  sessionById("orderStatusBadge").textContent = "Verified Booking";
+  const badge = sessionById("orderStatusBadge");
+  badge.textContent = order.status === "Requested" ? "Booking Request" : order.status === "Declined" ? "Declined Request" : "Verified Booking";
+  badge.className = `status-pill ${order.status === "Requested" ? "warning" : order.status === "Declined" ? "danger" : "success"}`;
+  sessionById("overviewStatus").className = `status-pill ${["Declined", "Cancelled"].includes(order.status) ? "danger" : "warning"}`;
+  renderRequestNotice(order);
   sessionById("overviewStatus").textContent = order.status;
   sessionById("trackingStatusText").textContent = STATUS_TEXT[order.status] || `Status: ${order.status}`;
   sessionById("trackingUpdated").textContent = new Date(order.updated_at || order.created_at).toLocaleString("en-PH", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -73,8 +95,8 @@ function renderSessionOrder() {
     ["Special Instructions", order.notes || "None"]
   ].map(([label, value]) => `<div class="detail-item"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join("");
 
-  sessionById("trackingTimeline").innerHTML = order.status === "Cancelled"
-    ? `<div class="tracking-step current"><span></span><strong>Cancelled</strong></div>`
+  sessionById("trackingTimeline").innerHTML = ["Cancelled", "Declined"].includes(order.status)
+    ? `<div class="tracking-step current"><span></span><strong>${esc(order.status)}</strong></div>`
     : STEPS.map((step, index) => {
       const state = index < stepIndex || (index === stepIndex && index === STEPS.length - 1) ? "complete" : index === stepIndex ? "current" : "upcoming";
       return `<div class="tracking-step ${state}"><span>${state === "complete" ? "OK" : ""}</span><strong>${step.label}</strong></div>`;

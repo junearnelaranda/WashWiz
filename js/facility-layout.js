@@ -267,6 +267,7 @@ const facilityPageMarkup = `
               <button type="button" data-booking-status="Ready for Pickup" aria-pressed="false">Ready <span data-booking-count="Ready for Pickup">(0)</span></button>
               <button type="button" data-booking-status="Completed" aria-pressed="false">Completed <span data-booking-count="Completed">(0)</span></button>
               <button type="button" class="hidden" data-booking-status="Paid" aria-pressed="false">Paid <span data-booking-count="Paid">(0)</span></button>
+              <button type="button" class="hidden" data-booking-status="Declined" aria-pressed="false">Declined <span data-booking-count="Declined">(0)</span></button>
             </div>
           </div>
           <div class="bookings-register">

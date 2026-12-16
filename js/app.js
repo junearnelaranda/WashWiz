@@ -379,7 +379,7 @@ function todayISO() {
 
 // Revenue is money the shop has collected: walk-ins pay at the cash desk, other bookings once marked Paid or Completed.
 function isCollected(booking) {
-  if (booking.status === "Cancelled") return false;
+  if (["Cancelled", "Declined"].includes(booking.status)) return false;
   return booking.source === "walk-in" || ["Paid", "Completed"].includes(booking.status);
 }
 
@@ -391,7 +391,7 @@ function renderMetrics() {
   const available = machines.filter(machine => machine.status === "available").length;
   const occupied = machines.filter(machine => machine.status === "occupied").length;
   const service = machines.filter(machine => machine.status === "maintenance").length;
-  const today = state.bookings.filter(booking => booking.date === todayISO() && booking.status !== "Cancelled");
+  const today = state.bookings.filter(booking => booking.date === todayISO() && !["Cancelled", "Declined"].includes(booking.status));
   const todayRevenue = countedBookings().filter(booking => booking.date === todayISO()).reduce((sum, booking) => sum + booking.total, 0);
   const allRevenue = countedBookings().reduce((sum, booking) => sum + booking.total, 0);
   const averageTicket = countedBookings().length ? Math.round(allRevenue / countedBookings().length) : 0;
@@ -598,6 +598,17 @@ async function setMachineStatus(id, status, eta) {
 }
 
 // Change a booking's status (and keep its machine in step): used by the bookings page.
+// The shop answers a customer's request: Accept makes it Confirmed; Decline needs a reason the customer reads.
+// Returns "" when it worked, or the message to show.
+async function respondToBooking(booking, accept, reason = null) {
+  const { data, error } = await db.client.rpc("respond_to_booking", { p_id: booking.id, p_accept: accept, p_reason: reason });
+  if (error) return db.errorText(error);
+  booking.status = data.status;
+  booking.declineReason = data.decline_reason || "";
+  renderAll();
+  return "";
+}
+
 async function updateBooking(booking, patch) {
   const { error } = await db.client.from("bookings").update(patch).eq("id", booking.id);
   if (error) { alert(db.errorText(error)); return false; }

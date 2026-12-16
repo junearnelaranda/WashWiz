@@ -18,7 +18,7 @@
   }
 
   function statusBadge(status) {
-    const classes = { Requested: "requested", Confirmed: "requested", Processing: "in-cycle", "In Cycle": "in-cycle", Drying: "drying", "Ready for Pickup": "completed", Completed: "completed", Paid: "paid", Cancelled: "drying" };
+    const classes = { Requested: "waiting", Declined: "declined", Confirmed: "requested", Processing: "in-cycle", "In Cycle": "in-cycle", Drying: "drying", "Ready for Pickup": "completed", Completed: "completed", Paid: "paid", Cancelled: "drying" };
     return `<span class="booking-status ${classes[status] || ""}">${text(status)}</span>`;
   }
 
@@ -48,7 +48,7 @@
       button.querySelector("[data-booking-count]").textContent = `(${count})`;
       button.classList.toggle("active", status === activeStatus);
       button.setAttribute("aria-pressed", String(status === activeStatus));
-      if (status === "Paid") button.classList.toggle("hidden", !state.bookings.some(booking => booking.status === "Paid") && activeStatus !== "Paid");
+      if (status === "Paid" || status === "Declined") button.classList.toggle("hidden", !state.bookings.some(booking => booking.status === status) && activeStatus !== status);
     });
     const filtered = searched.filter(({ booking }) => activeStatus === "all" || booking.status === activeStatus);
     const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -62,7 +62,7 @@
         <td>${statusBadge(booking.status)}</td>
         <td class="booking-time">${text(booking.time)}</td>
         <td class="booking-total">${text(money(booking.total))}</td>
-        <td><div class="booking-row-actions"><button class="booking-action" type="button" data-booking-details="${index}">Details</button><button class="booking-action icon-only" type="button" data-booking-receipt="${index}" aria-label="Booking receipt" title="Receipt">${dashboardIcon("receipt-text")}</button></div></td>
+        <td><div class="booking-row-actions">${answerButtons(booking)}<button class="booking-action" type="button" data-booking-details="${index}">Details</button>${hasReceipt(booking) ? `<button class="booking-action icon-only" type="button" data-booking-receipt="${index}" aria-label="Booking receipt" title="Receipt">${dashboardIcon("receipt-text")}</button>` : ""}</div></td>
       </tr>`).join("") : `<tr><td class="booking-empty" colspan="6"><strong>${state.bookings.length ? "No matching bookings" : "No bookings yet"}</strong>${query || activeStatus !== "all" ? '<button class="booking-action" type="button" data-reset-bookings>Clear filters</button>' : '<button class="booking-action" type="button" data-route="machines">New Booking</button>'}</td></tr>`;
     byId("bookingSummary").textContent = filtered.length ? `Showing ${start + 1}-${start + visible.length} of ${filtered.length} bookings` : "Showing 0 bookings";
     byId("bookingHubStatus").textContent = `${machines.filter(machine => machine.status !== "maintenance").length} units online`;
@@ -101,6 +101,55 @@
     }
   }
 
+  // A customer's request waits for the shop; it only gets a receipt (and its QR) once the shop accepts it.
+  const hasReceipt = booking => !["Requested", "Declined", "Cancelled"].includes(booking.status);
+  const answerButtons = booking => booking.status === "Requested" && booking.id
+    ? `<button class="booking-action accept" type="button" data-booking-accept="${text(booking.id)}">Accept</button><button class="booking-action decline" type="button" data-booking-decline="${text(booking.id)}">Decline</button>`
+    : "";
+  const DECLINE_REASONS = ["No machine available at that time", "Shop is full today", "Service isn't available right now", "Shop is closed at that time"];
+  const bookingById = id => state.bookings.find(item => item.id === id);
+
+  async function acceptBooking(button) {
+    const booking = bookingById(button.dataset.bookingAccept);
+    if (!booking) return;
+    button.disabled = true;
+    const problem = await respondToBooking(booking, true);
+    if (problem) { button.disabled = false; alert(problem); return; }
+    if (dialog.open) dialog.close();
+  }
+
+  function openDecline(id) {
+    const booking = bookingById(id);
+    if (!booking) return;
+    selectedBooking = booking;
+    openDialog("Decline request", `
+      <div class="booking-dialog-summary">${customerCell(booking)}${statusBadge(booking.status)}</div>
+      <form id="declineForm" class="decline-form" novalidate>
+        <p>Tell ${text(booking.customer)} why. They see this when they check their request.</p>
+        <fieldset>
+          <legend>Reason</legend>
+          ${DECLINE_REASONS.map(reason => `<label class="decline-choice"><input type="radio" name="reason" value="${text(reason)}"><span>${text(reason)}</span></label>`).join("")}
+          <label class="decline-choice"><input type="radio" name="reason" value="other"><span>Other reason</span></label>
+          <input id="declineOther" name="other" type="text" maxlength="200" placeholder="Write the reason" aria-label="Other reason">
+        </fieldset>
+        <p id="declineMessage" class="decline-message" role="alert"></p>
+        <div class="booking-dialog-actions"><button class="booking-action" type="button" data-close-booking-dialog>Back</button><button class="primary-btn compact danger" type="submit">Decline request</button></div>
+      </form>`);
+  }
+
+  async function sendDecline(form) {
+    const choice = form.querySelector("input[name=reason]:checked")?.value || "";
+    const reason = choice === "other" ? form.elements.other.value.trim() : choice;
+    const message = form.querySelector("#declineMessage");
+    if (!reason) { message.textContent = choice === "other" ? "Write the reason for the customer." : "Choose a reason for the customer."; return; }
+    const button = form.querySelector("button[type=submit]");
+    button.disabled = true;
+    const problem = await respondToBooking(selectedBooking, false, reason);
+    button.disabled = false;
+    if (problem) { message.textContent = problem; return; }
+    dialog.close();
+  }
+
   function openDialog(title, content, receipt = false) {
     dialog.innerHTML = `<div class="dashboard-dialog-head"><h3 id="bookingDialogTitle">${title}</h3><button class="icon-btn" type="button" data-close-booking-dialog aria-label="Close dialog" title="Close">${dashboardIcon("x")}</button></div>${content}`;
     document.body.classList.toggle("booking-receipt-print", receipt);
@@ -121,6 +170,7 @@
         <div><dt>Booking time</dt><dd>${text(booking.time)}</dd></div>
         ${booking.id ? `<div><dt>Reference</dt><dd>${text(booking.id)}</dd></div>` : ""}
         ${booking.notes ? `<div><dt>Customer notes</dt><dd>${text(booking.notes)}</dd></div>` : ""}
+        ${booking.status === "Declined" && booking.declineReason ? `<div><dt>Declined because</dt><dd>${text(booking.declineReason)}</dd></div>` : ""}
         <div class="receipt-total"><dt>Total</dt><dd>${text(money(booking.total))}</dd></div>
       </dl>
       ${receipt && booking.id ? `<div class="receipt-qr"><div id="receiptQr" class="receipt-qr-code" aria-live="polite"><small>Loading QR...</small></div>
@@ -132,7 +182,7 @@
         <button class="primary-btn compact" type="submit">Save changes</button>
         <small class="booking-update-note">The customer sees status changes on their order page right away.</small>
       </form>`}
-      <div class="booking-dialog-actions">${receipt ? `<button class="booking-action" type="button" data-download-booking>${dashboardIcon("download")}Download</button><button class="booking-action" type="button" data-print-booking>${dashboardIcon("printer")}Print</button>` : `<button class="booking-action" type="button" data-booking-receipt="${index}">${dashboardIcon("receipt-text")}Receipt</button>`}</div>`, receipt);
+      <div class="booking-dialog-actions">${receipt ? `<button class="booking-action" type="button" data-download-booking>${dashboardIcon("download")}Download</button><button class="booking-action" type="button" data-print-booking>${dashboardIcon("printer")}Print</button>` : `${answerButtons(booking)}${hasReceipt(booking) ? `<button class="booking-action" type="button" data-booking-receipt="${index}">${dashboardIcon("receipt-text")}Receipt</button>` : ""}`}</div>`, receipt);
     receiptQrReady = receipt && booking.id ? drawReceiptQr(booking.id) : Promise.resolve();
   }
 
@@ -172,6 +222,10 @@
     }
     const details = event.target.closest("[data-booking-details]");
     if (details) openBooking(Number(details.dataset.bookingDetails), false);
+    const accept = event.target.closest("[data-booking-accept]");
+    if (accept && !accept.disabled) acceptBooking(accept);
+    const decline = event.target.closest("[data-booking-decline]");
+    if (decline) openDecline(decline.dataset.bookingDecline);
     const receipt = event.target.closest("[data-booking-receipt]");
     if (receipt) openBooking(Number(receipt.dataset.bookingReceipt), true);
     if (event.target.closest("[data-close-booking-dialog]")) dialog.close();
@@ -191,6 +245,7 @@
     }
   });
   dialog.addEventListener("submit", async event => {
+    if (event.target.matches("#declineForm")) { event.preventDefault(); sendDecline(event.target); return; }
     if (!event.target.matches("[data-booking-update]") || !selectedBooking) return;
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.target));
@@ -201,6 +256,9 @@
     if (ok) dialog.close();
   });
   dialog.addEventListener("close", () => document.body.classList.remove("booking-receipt-print"));
+  dialog.addEventListener("input", event => {
+    if (event.target.id === "declineOther" && event.target.value) dialog.querySelector('#declineForm input[value="other"]').checked = true;
+  });
   dialog.addEventListener("click", event => {
     if (event.target !== dialog) return;
     const bounds = dialog.getBoundingClientRect();

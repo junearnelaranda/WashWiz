@@ -208,7 +208,8 @@ customerById("customerBookingForm").addEventListener("submit", async event => {
     return;
   }
 
-  setMessage("bookingMessage", "success", `Thanks, ${name}. ${selectedShop.name} will confirm your request.`);
+  setMessage("bookingMessage", "success", `Thanks, ${name}. Your request was sent to ${selectedShop.name}.`);
+  customerById("bookingConfirmationWait").textContent = `Waiting for ${selectedShop.name} to accept. Not confirmed yet.`;
   customerById("bookingConfirmationId").textContent = id;
   customerById("bookingConfirmation").classList.remove("hidden");
   customerById("customerOrderId").value = id;

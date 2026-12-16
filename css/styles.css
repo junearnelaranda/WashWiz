@@ -2986,3 +2986,24 @@ tbody tr:last-child td {
 .password-toggle[aria-pressed="true"]::before {
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.73 5.08A10.43 10.43 0 0 1 12 5c4.18 0 7.9 2.6 9.94 6.65a1 1 0 0 1 0 .7 10.7 10.7 0 0 1-1.44 2.49'/%3E%3Cpath d='M14.08 14.16a3 3 0 0 1-4.24-4.24'/%3E%3Cpath d='M17.48 17.5A10.75 10.75 0 0 1 2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 4.45-5.14'/%3E%3Cpath d='m2 2 20 20'/%3E%3C/svg%3E");
           mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.73 5.08A10.43 10.43 0 0 1 12 5c4.18 0 7.9 2.6 9.94 6.65a1 1 0 0 1 0 .7 10.7 10.7 0 0 1-1.44 2.49'/%3E%3Cpath d='M14.08 14.16a3 3 0 0 1-4.24-4.24'/%3E%3Cpath d='M17.48 17.5A10.75 10.75 0 0 1 2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 4.45-5.14'/%3E%3Cpath d='m2 2 20 20'/%3E%3C/svg%3E"); }
+
+/* A customer's booking is a request until the shop accepts it */
+.booking-confirmation { border-color: color-mix(in srgb, var(--warning) 26%, transparent); background: var(--warning-soft); }
+.booking-confirmation-mark { background: var(--warning); }
+.booking-confirmation-mark svg { width: 22px; height: 22px; }
+.booking-confirmation p { color: var(--warning); font-size: 13px; }
+.booking-confirmation-wait { display: block; margin-bottom: 8px; color: var(--text); font-size: 13px; font-weight: 700; }
+.booking-confirmation-label { display: block; color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.request-notice { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 16px; padding: 16px 18px; border: 1px solid transparent; border-radius: 16px; }
+.request-notice strong { display: block; font-size: 15px; }
+.request-notice p { margin: 4px 0 0; color: var(--text); font-size: 13px; line-height: 1.5; }
+.request-reason { display: block; margin-top: 4px; font-weight: 700; }
+.request-notice.waiting { border-color: color-mix(in srgb, var(--warning) 26%, transparent); background: var(--warning-soft); }
+.request-notice.waiting strong { color: var(--warning); }
+.request-notice.accepted { border-color: color-mix(in srgb, var(--success) 22%, transparent); background: var(--success-soft); }
+.request-notice.accepted strong { color: var(--success); }
+.request-notice.declined { border-color: color-mix(in srgb, var(--danger) 24%, transparent); background: var(--danger-soft); }
+.request-notice.declined strong { color: var(--danger); }
+.request-notice .primary-btn { flex: none; white-space: nowrap; }
+@media (max-width: 640px) { .request-notice { flex-direction: column; align-items: stretch; } }
+.status-pill.danger { color: var(--danger, #b42318); background: var(--danger-soft, #fef3f2); }

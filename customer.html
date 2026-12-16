@@ -80,13 +80,15 @@
             <button class="primary-btn customer-booking-submit" type="submit">Request Booking</button>
 
             <section id="bookingConfirmation" class="booking-confirmation hidden" aria-live="polite">
-              <span class="booking-confirmation-mark" aria-hidden="true">&#10003;</span>
+              <span class="booking-confirmation-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
               <div>
-                <p>Booking request received</p>
+                <p>Request sent</p>
+                <span class="booking-confirmation-wait" id="bookingConfirmationWait">Waiting for the shop to accept.</span>
+                <span class="booking-confirmation-label">Request number</span>
                 <strong id="bookingConfirmationId"></strong>
-                <small>Save this reference. You can use it with your full name under Verify Order.</small>
+                <small>Save this number. Check it with your full name under Verify Order to see if the shop accepted or declined.</small>
               </div>
-              <button class="secondary-btn compact" type="button" id="verifyNewBooking">Verify booking</button>
+              <button class="secondary-btn compact" type="button" id="verifyNewBooking">Check my request</button>
             </section>
           </form>
         </article>
