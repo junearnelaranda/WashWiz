@@ -178,6 +178,7 @@
       ${receipt ? "" : `<form class="booking-update-form" data-booking-update>
         <label>Status<select name="status">${(window.WashWizDB.STATUSES.includes(booking.status) ? window.WashWizDB.STATUSES : [booking.status, ...window.WashWizDB.STATUSES]).map(status => `<option ${status === booking.status ? "selected" : ""}>${text(status)}</option>`).join("")}</select></label>
         <label>Machine<select name="machine"><option value="Unassigned">Unassigned</option>${machines.map(item => `<option value="${text(item.id)}" ${item.id === booking.machine ? "selected" : ""}>${text(item.id)} / ${text(item.label)}${item.status !== "available" && item.id !== booking.machine ? ` (${text(item.status)})` : ""}</option>`).join("")}</select></label>
+        <small id="machineStatusHint" class="booking-update-note machine-status-hint hidden" aria-live="polite"></small>
         <label>Total (PHP)<input name="total" type="number" min="0" step="1" value="${text(booking.total)}"></label>
         <button class="primary-btn compact" type="submit">Save changes</button>
         <small class="booking-update-note">The customer sees status changes on their order page right away.</small>
@@ -256,6 +257,20 @@
     if (ok) dialog.close();
   });
   dialog.addEventListener("close", () => document.body.classList.remove("booking-receipt-print"));
+  // Picking a machine for an accepted booking starts the wash: the status moves to In Cycle (the customer sees "In Service").
+  // The shop can still change the status before saving; going back to Unassigned puts it back to Confirmed.
+  dialog.addEventListener("change", event => {
+    const form = event.target.closest("[data-booking-update]");
+    if (!form || event.target.name !== "machine" || selectedBooking?.status !== "Confirmed") return;
+    const status = form.elements.status;
+    const hint = form.querySelector("#machineStatusHint");
+    const assigned = event.target.value !== "Unassigned";
+    if (assigned && status.value === "Confirmed") status.value = "In Cycle";
+    if (!assigned && status.value === "In Cycle") status.value = "Confirmed";
+    const moved = assigned && status.value === "In Cycle";
+    hint.textContent = moved ? "Status set to In Cycle, so the customer sees their laundry is being washed. Change it if the wash hasn't started yet." : "";
+    hint.classList.toggle("hidden", !moved);
+  });
   dialog.addEventListener("input", event => {
     if (event.target.id === "declineOther" && event.target.value) dialog.querySelector('#declineForm input[value="other"]').checked = true;
   });

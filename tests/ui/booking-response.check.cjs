@@ -43,7 +43,8 @@ const textOf = (page, selector) => page.locator(selector).evaluate(node => node.
     errors = [];
     page.on("pageerror", error => errors.push(error.message));
     const data = {
-      user: owner, adminUser: null, shops: [shop], machines: [],
+      user: owner, adminUser: null, shops: [shop],
+      machines: [{ shop_id: "test-shop", id: "W1", type: "washer", size: "large", label: "Washer 1", status: "available", price: 60, sort_order: 1 }],
       bookings: [booking("WI-REQ0000001", "Ana Cruz", "Requested"), booking("WI-REQ0000002", "Ben Reyes", "Requested"), booking("WI-REQ0000003", "Cara Lim", "Requested"), booking("WI-DONE000001", "Dan Uy", "Confirmed")],
       staff: [{ user_id: "u-1", email: owner.email, role: "owner", status: "active", shop_id: "test-shop", name: "Owner", created_at: "2026-12-01T00:00:00Z" }]
     };
@@ -101,6 +102,24 @@ const textOf = (page, selector) => page.locator(selector).evaluate(node => node.
     await page.click('[data-booking-status="Declined"]');
     assert.equal(await page.locator("#bookingsTable tr").count(), 2, "Declined filter shows the two declined requests");
     assert(calls.every(call => !(call.path === "bookings" && call.method === "PATCH")), "answers go through respond_to_booking only");
+
+    // Picking a machine for an accepted booking starts it: the status becomes In Cycle, so the customer sees In Service.
+    await page.click('[data-booking-status="all"]');
+    await rowOf("WI-REQ0000001").locator("[data-booking-details]").click();
+    await page.waitForSelector("#bookingDialog[open] [data-booking-update]");
+    assert.equal(await page.inputValue('[data-booking-update] select[name="status"]'), "Confirmed");
+    await page.selectOption('[data-booking-update] select[name="machine"]', "W1");
+    assert.equal(await page.inputValue('[data-booking-update] select[name="status"]'), "In Cycle", "status follows the machine");
+    assert(/in cycle/i.test(await textOf(page, "#machineStatusHint")), "says why the status changed");
+    // Back to Unassigned puts the status back.
+    await page.selectOption('[data-booking-update] select[name="machine"]', "Unassigned");
+    assert.equal(await page.inputValue('[data-booking-update] select[name="status"]'), "Confirmed", "status goes back without a machine");
+    await page.selectOption('[data-booking-update] select[name="machine"]', "W1");
+    await page.click('[data-booking-update] [type=submit]');
+    await page.waitForFunction(() => !document.querySelector("#bookingDialog[open]"));
+    const saved = calls.find(call => call.path === "bookings" && call.method === "PATCH");
+    assert.equal(saved.body.status, "In Cycle", "saved as In Cycle");
+    assert.equal(saved.body.machine, "W1", "saved with the machine");
     assert.deepEqual(errors, [], "no page errors (shop)");
     await page.close();
 

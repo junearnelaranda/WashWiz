@@ -212,3 +212,4 @@ body.washwiz-theme #app .booking-row-actions .booking-action.decline:hover, body
 .decline-message { min-height: 1em; margin: 0; color: var(--danger); font-size: 12px; font-weight: 700; }
 .decline-message:empty { display: none; }
 .booking-dialog .primary-btn.danger { color: #fff; background: var(--danger, #b42318); border-color: var(--danger, #b42318); box-shadow: 0 6px 14px #b4231830; }
+.machine-status-hint { color: var(--primary, #2563eb); font-weight: 700; }
